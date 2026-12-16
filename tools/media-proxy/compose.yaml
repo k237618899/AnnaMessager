@@ -1,0 +1,9 @@
+services:
+  anna-media-proxy:
+    build: .
+    container_name: anna-media-proxy
+    restart: unless-stopped
+    ports:
+      - "11495:11495"
+    environment:
+      - ANNA_PROXY_PORT=11495

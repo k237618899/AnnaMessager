@@ -1,0 +1,35 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- Isolate VS 2017 (15.0) intermediate restore assets from modern .NET 10 SDK / VS 2026 -->
+    <BaseIntermediateOutputPath Condition="'$(VisualStudioVersion)' == '15.0'">obj-vs2017\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <!-- VS 2017 (MSBuild 15.0) requires single TargetFramework netstandard1.4 for UWP ProjectReference packaging; newer SDKs build both -->
+    <TargetFramework Condition="'$(VisualStudioVersion)' == '15.0'">netstandard1.4</TargetFramework>
+    <TargetFrameworks Condition="'$(VisualStudioVersion)' != '15.0'">netstandard1.4;net10.0</TargetFrameworks>
+    <LangVersion>7.3</LangVersion>
+    <RootNamespace>Anna.Core</RootNamespace>
+    <AssemblyName>Anna.Core</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Windows 10 Mobile 1709 (UWP 15063) requires netstandard1.4; suppress NETSDK1215 deprecation warning -->
+    <NoWarn>$(NoWarn);NETSDK1215</NoWarn>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;obj-vs2017\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard1.4'">
+    <PackageReference Include="System.Net.Http" Version="4.3.4" />
+    <PackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+</Project>

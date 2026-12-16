@@ -1,0 +1,71 @@
+# AnnaMessagerNext
+
+輕量化、低記憶體佔用的跨平台 OneBot 11 & Milky 聊天客戶端，專為 **Windows 10 Mobile（Lumia 950 XL 等 1GB+ RAM 裝置）**、**Windows 10 / 11 桌面端** 與 **Android 傳統按鍵／翻蓋機（Android 5.0+ D-Pad 操作）** 重構設計。
+
+> 本專案為自 [NapcatUWP / AnnaMessager](https://github.com/k237618899/NapcatUWP) 完全重構並獨立出來的新世代架構：將核心協定與狀態管理抽離至純 `Anna.Core`，移除舊專案依賴並針對行動端低記憶體與離線快取大幅最佳化。
+
+---
+
+## 核心特色
+
+- **雙協定相容**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event）。
+- **低記憶體 UWP / Windows 10 Mobile 介面（`Anna.UWP`）**：
+  - 單視窗響應式雙欄／窄螢幕自動切換、狀態欄主題色一致性、硬體返回鍵層級返回（預覽圖 → 轉發詳情 → 聊天列表）。
+  - 圖片氣泡強制 `DecodePixelWidth = 240` 與 80 張 `WeakReference` 圖片快取上限，並支援點擊重試、`get_msg` / `get_image` URL 重新刷新與錯誤診斷彈窗。
+  - 原生支援 **QQ 系統表情（336 組 PNG 渲染與雙分頁選單）**、收藏表情分頁自動載入更多、多層巢狀轉發 (`Forward`) 解析、回覆引用 (`Reply`) 與跳轉定位。
+  - 語音訊息錄製發送（M4A）與本地／遠端播放、相機拍照／檔案圖片上傳、群檔案下載與多媒體預覽。
+  - 聊天室長按置頂／靜音、預設靜音所有群組開關。
+  - **雙模式背景通知開關**（因自簽 W10M 無法使用已停服的官方 WNS）：
+    - **模式 A（開啟）**：`ExtendedExecutionSession` 背景長連線即時接收與 Toast 通知（支援鎖屏／背景時仍對當前開啟聊天室通知）。
+    - **模式 B（關閉，預設省電）**：`TimeTrigger` 每 15 分鐘單程序背景檢查新訊息並發送本地 Toast。
+- **Android 翻蓋／按鍵機原生客戶端（`Anna.Android`）**：
+  - 100% D-Pad 方向鍵與確定鍵操作（支援非觸控硬體裝置），低頻寬保護與外部影音／檔案播放器聯動。
+- **伺服器端輕量 FFmpeg 轉碼代理（`tools/media-proxy`）**：
+  - 解決 WP10 無法原生解碼 WebP、HEVC (`hvc1`) 影片及騰訊 SILK 語音的問題，並可限制輸出解析度與碼率（預設寬 640px、24fps、650kbps）節省手機流量。
+
+---
+
+## 螢幕截圖（已去識別化）
+
+| Windows 10 Mobile (Lumia 950 XL) | Windows 10 / 11 Desktop | Android 翻蓋機 |
+| :---: | :---: | :---: |
+| ![Windows 10 Mobile 聊天介面](docs/screenshots/win10m-chat.png) | ![Windows Desktop 雙欄介面](docs/screenshots/windows-desktop.png) | *待補充實機翻拍 / `adb screencap` 截圖（詳見 [TODO.md](TODO.md)）* |
+
+---
+
+## 專案目錄結構
+
+```text
+AnnaMessagerNext/
+├── AnnaNext.sln                  # Core / Tests / Android 解決方案 (.NET 10 SDK)
+├── AnnaNext.UWP.sln              # Core / UWP 解決方案 (Visual Studio 2017 / MSBuild 15)
+├── src/
+│   ├── Anna.Core/                # 跨平台核心 (netstandard1.4;net10.0, C# 7.3)
+│   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
+│   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
+├── tests/
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 36 項全數通過)
+├── tools/
+│   └── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
+└── docs/
+    ├── BUILD_AND_DEPLOY.md       # 建置、簽署與實機部署指南
+    └── screenshots/              # README 展示截圖
+```
+
+---
+
+## 快速開始
+
+詳細建置、自簽憑證與實機部署步驟請參閱 [docs/BUILD_AND_DEPLOY.md](docs/BUILD_AND_DEPLOY.md)。
+
+```powershell
+# 執行核心單元測試
+dotnet test tests\Anna.Core.Tests\Anna.Core.Tests.csproj -c Release
+
+# 建置 Android Release APK
+dotnet build src\Anna.Android\Anna.Android.csproj -c Release
+```
+
+## 授權條款
+
+本專案採用 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) 授權。

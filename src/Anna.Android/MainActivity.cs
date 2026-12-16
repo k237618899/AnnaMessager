@@ -1,0 +1,528 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using Android.App;
+using Android.Content;
+using Android.Graphics;
+using Android.OS;
+using Android.Views;
+using Android.Widget;
+using Anna.Android.Services;
+using Anna.Core.Abstractions;
+using Anna.Core.Domain;
+using Anna.Core.ViewModels;
+
+namespace Anna.Android
+{
+    [Activity(Label = "AnnaNext")]
+    public sealed class MainActivity : Activity, INavigationService
+    {
+        private MainViewModel _vm = null!;
+        private TextView _headerTitle = null!;
+        private TextView _headerStatus = null!;
+        private readonly Button[] _tabButtons = new Button[4];
+        private EditText _searchBox = null!;
+        private ListView _listView = null!;
+        private LinearLayout _noRecentsPane = null!;
+        private LinearLayout _settingsPane = null!;
+        private CheckBox _autoLoginCb = null!;
+        private CheckBox _lowBwCb = null!;
+        private CheckBox _enterSendCb = null!;
+        private CheckBox _notifyCb = null!;
+        private CheckBox _muteGroupsCb = null!;
+
+        private ConversationAdapter _chatAdapter = null!;
+        private ContactAdapter _contactAdapter = null!;
+        private GroupAdapter _groupAdapter = null!;
+        private bool _syncingPrefs;
+
+        protected override async void OnCreate(Bundle? savedInstanceState)
+        {
+            base.OnCreate(savedInstanceState);
+            AndroidAppServices.Initialize(this);
+
+            _vm = AndroidAppServices.Current.CreateMainViewModel(this);
+            _vm.PropertyChanged += OnMainPropertyChanged;
+            _vm.ChatList.PropertyChanged += OnChatListPropertyChanged;
+            _vm.ChatList.Conversations.CollectionChanged += OnCollectionChanged;
+            _vm.Contacts.Entries.CollectionChanged += OnCollectionChanged;
+            _vm.Groups.Groups.CollectionChanged += OnCollectionChanged;
+
+            BuildLayout();
+            await _vm.Settings.LoadAsync();
+            SyncSettingsUi();
+            SwitchTab(0);
+        }
+
+        private void BuildLayout()
+        {
+            var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            root.SetBackgroundColor(Color.ParseColor("#F7F8FA"));
+
+            // Compact Header
+            var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            header.SetBackgroundColor(Color.ParseColor("#765CA8"));
+            header.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
+
+            var titleCol = new LinearLayout(this)
+            {
+                Orientation = Orientation.Vertical,
+                LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
+            };
+            _headerTitle = new TextView(this) { Text = _vm.SelfDisplayName, TextSize = 14f };
+            _headerTitle.SetTextColor(Color.White);
+            _headerTitle.SetSingleLine(true);
+            _headerStatus = new TextView(this) { Text = _vm.ConnectionStatusText, TextSize = 11f };
+            _headerStatus.SetTextColor(Color.ParseColor("#E5DCFF"));
+            _headerStatus.SetSingleLine(true);
+            titleCol.AddView(_headerTitle);
+            titleCol.AddView(_headerStatus);
+            header.AddView(titleCol);
+
+            var syncBtn = MakeHeaderButton("Sync", async () => await _vm.RefreshAllAsync());
+            var exitBtn = MakeHeaderButton("Exit", async () => await _vm.LogoutAsync());
+            header.AddView(syncBtn);
+            header.AddView(exitBtn);
+            root.AddView(header);
+
+            // 4 Focusable Tabs (Keys 1..4 or DPAD Left/Right)
+            var tabBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            string[] tabLabels = { "1.Chat", "2.Frd", "3.Grp", "4.Set" };
+            for (var i = 0; i < 4; i++)
+            {
+                var idx = i;
+                var btn = new Button(this)
+                {
+                    Text = tabLabels[i],
+                    TextSize = 11f,
+                    Focusable = true,
+                    LayoutParameters = new LinearLayout.LayoutParams(0, Dp(34), 1f)
+                };
+                btn.SetPadding(2, 2, 2, 2);
+                btn.SetTextColor(Color.White);
+                btn.SetBackgroundResource(Resource.Drawable.dpad_tab_bg);
+                btn.Click += (_, __) => SwitchTab(idx);
+                _tabButtons[i] = btn;
+                tabBar.AddView(btn);
+            }
+            root.AddView(tabBar);
+
+            // Search box
+            _searchBox = new EditText(this)
+            {
+                Hint = "Filter...",
+                TextSize = 13f,
+                Focusable = true,
+                FocusableInTouchMode = true
+            };
+            _searchBox.SetSingleLine(true);
+            _searchBox.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
+            _searchBox.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
+            _searchBox.TextChanged += (_, __) => ApplySearchQuery(_searchBox.Text ?? string.Empty);
+            root.AddView(_searchBox);
+
+            // Native ListView (ideal for D-Pad navigation)
+            _listView = new ListView(this)
+            {
+                Focusable = true,
+                LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
+            };
+            _listView.SetSelector(Resource.Drawable.dpad_focus_bg);
+            _listView.DividerHeight = 1;
+            _listView.ItemClick += OnListItemClick;
+            _listView.ItemLongClick += OnListItemLongClick;
+            root.AddView(_listView);
+
+            _chatAdapter = new ConversationAdapter(this, _vm.ChatList.Conversations);
+            _contactAdapter = new ContactAdapter(this, _vm.Contacts.Entries);
+            _groupAdapter = new GroupAdapter(this, _vm.Groups.Groups);
+
+            // Empty-state hint when backend has no recent contacts API
+            _noRecentsPane = new LinearLayout(this)
+            {
+                Orientation = Orientation.Vertical,
+                Visibility = ViewStates.Gone
+            };
+            _noRecentsPane.SetGravity(GravityFlags.Center);
+            _noRecentsPane.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
+            var hintTv = new TextView(this)
+            {
+                Text = "No recent chats synced from server.\nStart a chat from Friends or Groups.",
+                TextSize = 12f,
+                Gravity = GravityFlags.Center
+            };
+            hintTv.SetTextColor(Color.ParseColor("#666677"));
+            var goFriendsBtn = new Button(this) { Text = "Go to Friends", TextSize = 12f, Focusable = true };
+            goFriendsBtn.SetTextColor(Color.White);
+            goFriendsBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            goFriendsBtn.Click += (_, __) => SwitchTab(1);
+            _noRecentsPane.AddView(hintTv);
+            _noRecentsPane.AddView(goFriendsBtn);
+            root.AddView(_noRecentsPane);
+
+            // Settings Pane
+            _settingsPane = new LinearLayout(this)
+            {
+                Orientation = Orientation.Vertical,
+                Visibility = ViewStates.Gone,
+                LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
+            };
+            _settingsPane.SetPadding(Dp(10), Dp(10), Dp(10), Dp(10));
+
+            _autoLoginCb = MakeCheckBox("Auto Login", v => _vm.Settings.AutoLogin = v);
+            _lowBwCb = MakeCheckBox("Low Bandwidth (Skip Images)", v => _vm.Settings.LowBandwidthMode = v);
+            _enterSendCb = MakeCheckBox("Enter To Send", v => _vm.Settings.EnterToSend = v);
+            _notifyCb = MakeCheckBox("Notifications", v => _vm.Settings.EnableNotifications = v);
+            _muteGroupsCb = MakeCheckBox("Mute All Groups by Default", v => _vm.Settings.MuteAllGroupsByDefault = v);
+            _settingsPane.AddView(_autoLoginCb);
+            _settingsPane.AddView(_lowBwCb);
+            _settingsPane.AddView(_enterSendCb);
+            _settingsPane.AddView(_notifyCb);
+            _settingsPane.AddView(_muteGroupsCb);
+
+            var saveBtn = new Button(this) { Text = "Save Preferences", Focusable = true };
+            saveBtn.SetTextColor(Color.White);
+            saveBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            saveBtn.Click += async (_, __) =>
+            {
+                await _vm.Settings.SaveAsync();
+                Toast.MakeText(this, "Saved", ToastLength.Short)?.Show();
+            };
+            _settingsPane.AddView(saveBtn);
+            root.AddView(_settingsPane);
+
+            SetContentView(root);
+        }
+
+        private Button MakeHeaderButton(string text, Action onClick)
+        {
+            var b = new Button(this)
+            {
+                Text = text,
+                TextSize = 11f,
+                Focusable = true
+            };
+            b.SetPadding(Dp(6), Dp(2), Dp(6), Dp(2));
+            b.SetTextColor(Color.White);
+            b.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(30));
+            lp.SetMargins(Dp(4), 0, 0, 0);
+            b.LayoutParameters = lp;
+            b.Click += (_, __) => onClick();
+            return b;
+        }
+
+        private CheckBox MakeCheckBox(string label, Action<bool> setter)
+        {
+            var cb = new CheckBox(this) { Text = label, Focusable = true, TextSize = 13f };
+            cb.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
+            cb.CheckedChange += (_, e) => { if (!_syncingPrefs) setter(e.IsChecked); };
+            return cb;
+        }
+
+        private void SwitchTab(int index)
+        {
+            _vm.SelectedTabIndex = index;
+            for (var i = 0; i < 4; i++)
+            {
+                _tabButtons[i].Selected = (i == index);
+            }
+
+            if (index == 3)
+            {
+                _searchBox.Visibility = ViewStates.Gone;
+                _listView.Visibility = ViewStates.Gone;
+                _settingsPane.Visibility = ViewStates.Visible;
+                SyncSettingsUi();
+            }
+            else
+            {
+                _settingsPane.Visibility = ViewStates.Gone;
+                _searchBox.Visibility = ViewStates.Visible;
+                _listView.Visibility = ViewStates.Visible;
+                _searchBox.Text = string.Empty;
+
+                if (index == 0) _listView.Adapter = _chatAdapter;
+                else if (index == 1) _listView.Adapter = _contactAdapter;
+                else _listView.Adapter = _groupAdapter;
+                UpdateNoRecentsHintVisibility();
+            }
+        }
+
+        private void UpdateNoRecentsHintVisibility()
+        {
+            if (_noRecentsPane == null) return;
+            var show = _vm.SelectedTabIndex == 0 && _vm.ChatList.ShowNoRecentContactsHint;
+            _noRecentsPane.Visibility = show ? ViewStates.Visible : ViewStates.Gone;
+        }
+
+        private void OnChatListPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ChatListViewModel.ShowNoRecentContactsHint))
+            {
+                RunOnUiThread(UpdateNoRecentsHintVisibility);
+            }
+        }
+
+        private void ApplySearchQuery(string query)
+        {
+            if (_vm.SelectedTabIndex == 0) _vm.ChatList.SearchQuery = query;
+            else if (_vm.SelectedTabIndex == 1) _vm.Contacts.SearchQuery = query;
+            else if (_vm.SelectedTabIndex == 2) _vm.Groups.SearchQuery = query;
+        }
+
+        private void OnListItemClick(object? sender, AdapterView.ItemClickEventArgs e)
+        {
+            if (_vm.SelectedTabIndex == 0 && e.Position < _vm.ChatList.Conversations.Count)
+            {
+                _vm.ChatList.OpenConversationCommand.Execute(_vm.ChatList.Conversations[e.Position]);
+            }
+            else if (_vm.SelectedTabIndex == 1 && e.Position < _vm.Contacts.Entries.Count)
+            {
+                var entry = _vm.Contacts.Entries[e.Position];
+                if (entry.IsHeader)
+                {
+                    _vm.Contacts.ToggleCategoryCommand.Execute(entry.CategoryName);
+                }
+                else if (entry.Contact != null)
+                {
+                    _vm.Contacts.OpenContactCommand.Execute(entry.Contact);
+                }
+            }
+            else if (_vm.SelectedTabIndex == 2 && e.Position < _vm.Groups.Groups.Count)
+            {
+                _vm.Groups.OpenGroupCommand.Execute(_vm.Groups.Groups[e.Position]);
+            }
+        }
+
+        private void OnListItemLongClick(object? sender, AdapterView.ItemLongClickEventArgs e)
+        {
+            if (_vm.SelectedTabIndex != 0 || e.Position < 0 || e.Position >= _vm.ChatList.Conversations.Count)
+            {
+                e.Handled = false;
+                return;
+            }
+
+            var conv = _vm.ChatList.Conversations[e.Position];
+            var items = new[]
+            {
+                conv.IsMuted ? "Unmute Notifications" : "Mute Notifications",
+                conv.IsPinned ? "Unpin Chat" : "Pin Chat"
+            };
+            new AlertDialog.Builder(this)!
+                .SetTitle(conv.Title)!
+                .SetItems(items, (_, args) =>
+                {
+                    if (args.Which == 0) _vm.ChatList.ToggleMuteCommand.Execute(conv);
+                    else if (args.Which == 1) _vm.ChatList.TogglePinCommand.Execute(conv);
+                })!
+                .Show();
+            e.Handled = true;
+        }
+
+        public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
+        {
+            // Support hardware 1..4 keys for instant tab switching when not typing in EditText.
+            if (!(CurrentFocus is EditText))
+            {
+                if (keyCode == Keycode.Num1) { SwitchTab(0); return true; }
+                if (keyCode == Keycode.Num2) { SwitchTab(1); return true; }
+                if (keyCode == Keycode.Num3) { SwitchTab(2); return true; }
+                if (keyCode == Keycode.Num4) { SwitchTab(3); return true; }
+            }
+
+            if (keyCode == Keycode.Menu)
+            {
+                ShowQuickMenu();
+                return true;
+            }
+
+            return base.OnKeyDown(keyCode, e);
+        }
+
+        private void ShowQuickMenu()
+        {
+            var items = new[] { "Sync Directory & Chats", "Disconnect / Switch Server" };
+            new AlertDialog.Builder(this)!
+                .SetTitle("Menu")!
+                .SetItems(items, async (_, args) =>
+                {
+                    if (args.Which == 0) await _vm.RefreshAllAsync();
+                    else if (args.Which == 1) await _vm.LogoutAsync();
+                })!
+                .Show();
+        }
+
+        private void SyncSettingsUi()
+        {
+            _syncingPrefs = true;
+            try
+            {
+                _autoLoginCb.Checked = _vm.Settings.AutoLogin;
+                _lowBwCb.Checked = _vm.Settings.LowBandwidthMode;
+                _enterSendCb.Checked = _vm.Settings.EnterToSend;
+                _notifyCb.Checked = _vm.Settings.EnableNotifications;
+                _muteGroupsCb.Checked = _vm.Settings.MuteAllGroupsByDefault;
+            }
+            finally
+            {
+                _syncingPrefs = false;
+            }
+        }
+
+        private void OnMainPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            RunOnUiThread(() =>
+            {
+                _headerTitle.Text = _vm.SelfDisplayName;
+                _headerStatus.Text = _vm.ConnectionStatusText;
+            });
+        }
+
+        private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            RunOnUiThread(() =>
+            {
+                _chatAdapter.NotifyDataSetChanged();
+                _contactAdapter.NotifyDataSetChanged();
+                _groupAdapter.NotifyDataSetChanged();
+                UpdateNoRecentsHintVisibility();
+            });
+        }
+
+        public void NavigateToMain() { }
+        public void NavigateToServerSettings() => NavigateToLogin();
+
+        public void NavigateToLogin()
+        {
+            RunOnUiThread(() =>
+            {
+                StartActivity(new Intent(this, typeof(LoginActivity)));
+                Finish();
+            });
+        }
+
+        public void NavigateToChat(ConversationSummary conversation)
+        {
+            var intent = new Intent(this, typeof(ChatRoomActivity));
+            intent.PutExtra("conv_type", (int)conversation.Key.Type);
+            intent.PutExtra("peer_id", conversation.Key.PeerId);
+            intent.PutExtra("title", conversation.Title);
+            StartActivity(intent);
+        }
+
+        public void GoBack() => Finish();
+
+        protected override void OnDestroy()
+        {
+            _vm.PropertyChanged -= OnMainPropertyChanged;
+            _vm.ChatList.PropertyChanged -= OnChatListPropertyChanged;
+            _vm.ChatList.Conversations.CollectionChanged -= OnCollectionChanged;
+            _vm.Contacts.Entries.CollectionChanged -= OnCollectionChanged;
+            _vm.Groups.Groups.CollectionChanged -= OnCollectionChanged;
+            _vm.Dispose();
+            base.OnDestroy();
+        }
+
+        private int Dp(int dp) => (int)(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
+
+        private sealed class ConversationAdapter : BaseAdapter<ConversationSummary>
+        {
+            private readonly Context _ctx;
+            private readonly IList<ConversationSummary> _items;
+            public ConversationAdapter(Context ctx, IList<ConversationSummary> items) { _ctx = ctx; _items = items; }
+            public override ConversationSummary this[int position] => _items[position];
+            public override int Count => _items.Count;
+            public override long GetItemId(int position) => position;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var row = convertView as LinearLayout ?? BuildRow(_ctx);
+                var item = _items[position];
+                var titleTv = (TextView)row.GetChildAt(0)!;
+                var previewTv = (TextView)row.GetChildAt(1)!;
+                var mutePrefix = item.IsMuted ? "[Mute] " : string.Empty;
+                var unreadBadge = item.UnreadCount > 0 ? $" [{item.UnreadCount}]" : string.Empty;
+                titleTv.Text = mutePrefix + item.Title + unreadBadge;
+                previewTv.Text = item.LastMessagePreview;
+                return row;
+            }
+
+            private static LinearLayout BuildRow(Context ctx)
+            {
+                var d = ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                var row = new LinearLayout(ctx) { Orientation = Orientation.Vertical };
+                row.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+                var t1 = new TextView(ctx) { TextSize = 14f };
+                t1.SetTextColor(Color.ParseColor("#222222"));
+                t1.SetSingleLine(true);
+                var t2 = new TextView(ctx) { TextSize = 12f };
+                t2.SetTextColor(Color.ParseColor("#666666"));
+                t2.SetSingleLine(true);
+                row.AddView(t1);
+                row.AddView(t2);
+                return row;
+            }
+        }
+
+        private sealed class ContactAdapter : BaseAdapter<ContactListEntry>
+        {
+            private readonly Context _ctx;
+            private readonly IList<ContactListEntry> _items;
+            public ContactAdapter(Context ctx, IList<ContactListEntry> items) { _ctx = ctx; _items = items; }
+            public override ContactListEntry this[int position] => _items[position];
+            public override int Count => _items.Count;
+            public override long GetItemId(int position) => position;
+            public override int ViewTypeCount => 2;
+            public override int GetItemViewType(int position) => _items[position].IsHeader ? 0 : 1;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var item = _items[position];
+                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                var tv = convertView as TextView ?? new TextView(_ctx);
+                if (item.IsHeader)
+                {
+                    tv.TextSize = 13f;
+                    tv.SetTypeface(null, TypefaceStyle.Bold);
+                    tv.SetBackgroundColor(Color.ParseColor("#ECEEF4"));
+                    tv.SetTextColor(Color.ParseColor("#333344"));
+                    tv.SetPadding((int)(8 * d), (int)(7 * d), (int)(8 * d), (int)(7 * d));
+                    var arrow = item.IsExpanded ? "▼" : "▶";
+                    tv.Text = $"{arrow} {item.CategoryName} ({item.Count})";
+                }
+                else
+                {
+                    tv.TextSize = 14f;
+                    tv.SetTypeface(null, TypefaceStyle.Normal);
+                    tv.SetBackgroundColor(Color.Transparent);
+                    tv.SetTextColor(Color.ParseColor("#222222"));
+                    tv.SetPadding((int)(18 * d), (int)(8 * d), (int)(8 * d), (int)(8 * d));
+                    var c = item.Contact;
+                    tv.Text = c != null ? $"{c.DisplayName} ({c.UserId})" : string.Empty;
+                }
+                return tv;
+            }
+        }
+
+        private sealed class GroupAdapter : BaseAdapter<GroupInfo>
+        {
+            private readonly Context _ctx;
+            private readonly IList<GroupInfo> _items;
+            public GroupAdapter(Context ctx, IList<GroupInfo> items) { _ctx = ctx; _items = items; }
+            public override GroupInfo this[int position] => _items[position];
+            public override int Count => _items.Count;
+            public override long GetItemId(int position) => position;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var tv = convertView as TextView ?? new TextView(_ctx) { TextSize = 14f };
+                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                tv.SetPadding((int)(8 * d), (int)(8 * d), (int)(8 * d), (int)(8 * d));
+                var item = _items[position];
+                tv.Text = $"{item.Name} ({item.GroupId})";
+                return tv;
+            }
+        }
+    }
+}

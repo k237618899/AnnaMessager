@@ -1,0 +1,46 @@
+# Build artifacts
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+releases/
+x64/
+x86/
+ARM/
+ARM64/
+[Bb]in/
+[Oo]bj/
+obj-vs2017/
+AppPackages/
+BundleArtifacts/
+
+# IDE & user settings
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.pidb
+*.log
+
+# Certificates & local secrets
+*.pfx
+*.cer
+*.p12
+*.snk
+
+# Package & binary outputs
+*.appx
+*.appxbundle
+*.appxsym
+*.msix
+*.msixbundle
+*.apk
+*.aab
+*.ipa
+*.lock.json
+project.assets.json
+*.nuget.dgspec.json
+TestResult.xml
+[Tt]est[Rr]esult*/

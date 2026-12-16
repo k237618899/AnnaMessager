@@ -1,0 +1,92 @@
+<Page
+    x:Class="Anna.UWP.Views.LoginPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource AnnaBackgroundBrush}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Padding="20">
+            <Border
+                MaxWidth="440"
+                Padding="20"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{StaticResource AnnaCardBrush}"
+                BorderBrush="#E3E5EC"
+                BorderThickness="1"
+                CornerRadius="8">
+                <StackPanel>
+                    <TextBlock
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource AnnaAccentBrush}"
+                        Text="AnnaNext" />
+                    <TextBlock
+                        Margin="0,4,0,0"
+                        FontSize="13"
+                        Foreground="#666"
+                        Text="OneBot 11 &amp; Milky Client (Windows Phone / Desktop)"
+                        TextWrapping="Wrap" />
+
+                    <TextBlock Margin="0,14,0,4" FontSize="12" Foreground="#444" Text="Backend Protocol" />
+                    <ComboBox
+                        x:Name="ProtocolCombo"
+                        HorizontalAlignment="Stretch"
+                        SelectionChanged="ProtocolCombo_SelectionChanged" />
+
+                    <TextBlock Margin="0,12,0,4" FontSize="12" Foreground="#444" Text="Server Address (ws://, wss://, http://, https://)" />
+                    <TextBox
+                        PlaceholderText="e.g. wss://your-oci-host/onebot or https://your-oci-host"
+                        Text="{Binding ServerUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <StackPanel x:Name="MilkyWsPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                        <TextBlock Margin="0,0,0,4" FontSize="12" Foreground="#444" Text="Milky Event WebSocket URL (optional)" />
+                        <TextBox
+                            PlaceholderText="Auto-derived /event if empty"
+                            Text="{Binding EventWebSocketUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <TextBlock Margin="0,12,0,4" FontSize="12" Foreground="#444" Text="Access Token" />
+                    <PasswordBox
+                        x:Name="TokenBox"
+                        PasswordChanged="TokenBox_PasswordChanged"
+                        PlaceholderText="Bearer token (optional)" />
+
+                    <ToggleSwitch
+                        Margin="0,10,0,0"
+                        Header="Auto Login"
+                        IsOn="{Binding AutoLogin, Mode=TwoWay}" />
+
+                    <Button
+                        Margin="0,12,0,0"
+                        HorizontalAlignment="Stretch"
+                        Height="40"
+                        Background="{StaticResource AnnaAccentBrush}"
+                        Command="{Binding ConnectCommand}"
+                        Content="Connect"
+                        Foreground="White" />
+
+                    <ProgressBar
+                        Margin="0,8,0,0"
+                        IsIndeterminate="True"
+                        Visibility="{Binding IsConnecting, Converter={StaticResource BoolToVis}}" />
+
+                    <TextBlock
+                        Margin="0,8,0,0"
+                        FontSize="13"
+                        Foreground="#555"
+                        Text="{Binding StatusMessage}"
+                        TextWrapping="Wrap" />
+
+                    <TextBlock
+                        Margin="0,6,0,0"
+                        FontSize="13"
+                        Foreground="#C0392B"
+                        Text="{Binding ErrorMessage}"
+                        TextWrapping="Wrap"
+                        Visibility="{Binding ErrorMessage, Converter={StaticResource NullOrEmptyToVis}}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </ScrollViewer>
+</Page>

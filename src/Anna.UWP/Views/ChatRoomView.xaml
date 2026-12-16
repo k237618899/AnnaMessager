@@ -1,0 +1,1098 @@
+<UserControl
+    x:Class="Anna.UWP.Views.ChatRoomView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:conv="using:Anna.UWP.Converters">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="TextBubbleTemplate">
+            <Grid HorizontalAlignment="{Binding IsFromSelf, Converter={StaticResource MsgAlignment}}" MaxWidth="360">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border
+                    Grid.Column="0"
+                    Width="28"
+                    Height="28"
+                    Margin="0,2,8,0"
+                    VerticalAlignment="Top"
+                    Background="#E5E7F0"
+                    CornerRadius="14"
+                    Visibility="{Binding IsFromSelf, Converter={StaticResource InverseBoolToVis}}">
+                    <Ellipse Width="28" Height="28">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="{Binding SenderAvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
+                </Border>
+                <Border
+                    Grid.Column="1"
+                    Padding="10,8"
+                    Background="{Binding IsFromSelf, Converter={StaticResource MsgBubbleBrush}}"
+                    CornerRadius="8"
+                    RightTapped="MessageBubble_RightTapped">
+                    <FlyoutBase.AttachedFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Click="ReplyMenu_Click" Text="Reply" />
+                            <MenuFlyoutItem Click="CopyMenu_Click" Text="Copy Text" />
+                            <MenuFlyoutItem Click="RecallMenu_Click" Text="Recall" />
+                        </MenuFlyout>
+                    </FlyoutBase.AttachedFlyout>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border
+                                Margin="0,0,5,0"
+                                Padding="4,1"
+                                VerticalAlignment="Center"
+                                Background="#EAE4F8"
+                                CornerRadius="3"
+                                Visibility="{Binding SenderTitle, Converter={StaticResource NullOrEmptyToVis}}">
+                                <TextBlock FontSize="10" Foreground="#5E4396" Text="{Binding SenderTitle}" />
+                            </Border>
+                            <TextBlock
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                Foreground="#8888AA"
+                                Text="{Binding SenderName}"
+                                Visibility="{Binding IsFromSelf, Converter={StaticResource InverseBoolToVis}}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="10"
+                                Foreground="#99A"
+                                Text="{Binding Timestamp, Converter={StaticResource ShortTime}}" />
+                        </StackPanel>
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            FontSize="14"
+                            Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                            Text="{Binding Converter={StaticResource MsgPreview}}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="MediaBubbleTemplate">
+            <Grid HorizontalAlignment="{Binding IsFromSelf, Converter={StaticResource MsgAlignment}}" MaxWidth="360">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border
+                    Grid.Column="0"
+                    Width="28"
+                    Height="28"
+                    Margin="0,2,8,0"
+                    VerticalAlignment="Top"
+                    Background="#E5E7F0"
+                    CornerRadius="14"
+                    Visibility="{Binding IsFromSelf, Converter={StaticResource InverseBoolToVis}}">
+                    <Ellipse Width="28" Height="28">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="{Binding SenderAvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
+                </Border>
+                <Border
+                    Grid.Column="1"
+                    Padding="10,8"
+                    Background="{Binding IsFromSelf, Converter={StaticResource MsgBubbleBrush}}"
+                    CornerRadius="8"
+                    RightTapped="MessageBubble_RightTapped">
+                    <FlyoutBase.AttachedFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Click="ReplyMenu_Click" Text="Reply" />
+                            <MenuFlyoutItem Click="CopyMenu_Click" Text="Copy Text" />
+                            <MenuFlyoutItem Click="RecallMenu_Click" Text="Recall" />
+                        </MenuFlyout>
+                    </FlyoutBase.AttachedFlyout>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border
+                                Margin="0,0,5,0"
+                                Padding="4,1"
+                                VerticalAlignment="Center"
+                                Background="#EAE4F8"
+                                CornerRadius="3"
+                                Visibility="{Binding SenderTitle, Converter={StaticResource NullOrEmptyToVis}}">
+                                <TextBlock FontSize="10" Foreground="#5E4396" Text="{Binding SenderTitle}" />
+                            </Border>
+                            <TextBlock
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                Foreground="#8888AA"
+                                Text="{Binding SenderName}"
+                                Visibility="{Binding IsFromSelf, Converter={StaticResource InverseBoolToVis}}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="10"
+                                Foreground="#99A"
+                                Text="{Binding Timestamp, Converter={StaticResource ShortTime}}" />
+                        </StackPanel>
+                        <Border
+                            Margin="0,4,0,2"
+                            Padding="6,4"
+                            Background="#18000000"
+                            BorderBrush="#9B7EDE"
+                            BorderThickness="3,0,0,0"
+                            CornerRadius="3"
+                            Tapped="ReplyQuote_Tapped"
+                            Visibility="{Binding Converter={StaticResource ReplyVis}}">
+                            <TextBlock
+                                FontSize="12"
+                                Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                MaxLines="2"
+                                Opacity="0.85"
+                                Text="{Binding Converter={StaticResource ReplyText}}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap" />
+                        </Border>
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            FontSize="14"
+                            Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                            Text="{Binding Converter={StaticResource BodyText}}"
+                            TextWrapping="Wrap"
+                            Visibility="{Binding Converter={StaticResource BodyTextVis}}" />
+                        <ItemsControl
+                            Margin="0,4,0,0"
+                            ItemsSource="{Binding Converter={StaticResource FaceItems}}"
+                            Visibility="{Binding Converter={StaticResource FaceVis}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,4,0" Orientation="Horizontal">
+                                        <Image
+                                            Width="36"
+                                            Height="36"
+                                            DataContextChanged="FaceIcon_DataContextChanged"
+                                            ImageFailed="FaceIcon_ImageFailed"
+                                            Loaded="FaceIcon_Loaded"
+                                            Stretch="Uniform"
+                                            ToolTipService.ToolTip="{Binding DisplayName}" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Tag="FaceFallback"
+                                            Text="{Binding DisplayName}"
+                                            Visibility="Collapsed" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Border
+                            Margin="0,4,0,0"
+                            Padding="8,6"
+                            Background="#18000000"
+                            BorderBrush="#765CA8"
+                            BorderThickness="3,0,0,0"
+                            CornerRadius="4"
+                            Tapped="ForwardCard_Tapped"
+                            Visibility="{Binding Converter={StaticResource FwdVis}}">
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                    Text="{Binding Converter={StaticResource FwdTitle}}" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="11"
+                                    Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                    Opacity="0.85"
+                                    Text="{Binding Converter={StaticResource FwdPreview}}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border
+                            Margin="0,4,0,0"
+                            Padding="8,6"
+                            Background="#20000000"
+                            CornerRadius="18"
+                            Tapped="AudioBubble_Tapped"
+                            Visibility="{Binding Converter={StaticResource AudioVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    Grid.Column="0"
+                                    Width="28"
+                                    Height="28"
+                                    Margin="0,0,8,0"
+                                    Background="{StaticResource AnnaAccentBrush}"
+                                    CornerRadius="14">
+                                    <TextBlock
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        FontFamily="Segoe MDL2 Assets"
+                                        FontSize="12"
+                                        Foreground="White"
+                                        Text="{Binding AudioPlayGlyph}" />
+                                </Border>
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
+                                    <Rectangle Width="2" Height="8" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.7" />
+                                    <Rectangle Width="2" Height="14" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.85" />
+                                    <Rectangle Width="2" Height="10" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.7" />
+                                    <Rectangle Width="2" Height="18" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.9" />
+                                    <Rectangle Width="2" Height="12" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.75" />
+                                    <Rectangle Width="2" Height="20" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.9" />
+                                    <Rectangle Width="2" Height="9" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.65" />
+                                    <Rectangle Width="2" Height="16" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.85" />
+                                    <Rectangle Width="2" Height="21" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.95" />
+                                    <Rectangle Width="2" Height="13" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.75" />
+                                    <Rectangle Width="2" Height="17" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.85" />
+                                    <Rectangle Width="2" Height="11" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.7" />
+                                    <Rectangle Width="2" Height="15" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.8" />
+                                    <Rectangle Width="2" Height="8" Margin="1,0" RadiusX="1" RadiusY="1" Fill="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}" Opacity="0.65" />
+                                </StackPanel>
+                                <TextBlock
+                                    Grid.Column="2"
+                                    MinWidth="32"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                    Text="{Binding AudioDurationText}" />
+                            </Grid>
+                        </Border>
+                        <Border
+                            Margin="0,4,0,0"
+                            Padding="10,8"
+                            Background="#20000000"
+                            CornerRadius="6"
+                            Tapped="VideoBubble_Tapped"
+                            Visibility="{Binding Converter={StaticResource VideoVis}}">
+                            <TextBlock
+                                FontSize="13"
+                                Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                Text="{Binding Converter={StaticResource VideoText}}" />
+                        </Border>
+                        <Border
+                            Margin="0,4,0,0"
+                            Padding="10,8"
+                            Background="#18000000"
+                            CornerRadius="6"
+                            Tapped="FileCard_Tapped"
+                            Visibility="{Binding Converter={StaticResource FileVis}}">
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="13"
+                                    FontWeight="SemiBold"
+                                    Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                    Text="{Binding Converter={StaticResource FileTitle}}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="11"
+                                    Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                                    Opacity="0.8"
+                                    Text="{Binding Converter={StaticResource FileSubtitle}}" />
+                            </StackPanel>
+                        </Border>
+                        <Image
+                            Margin="0,4,0,0"
+                            MaxWidth="240"
+                            MaxHeight="240"
+                            HorizontalAlignment="Left"
+                            DataContextChanged="BubbleImage_DataContextChanged"
+                            ImageFailed="BubbleImage_ImageFailed"
+                            Loaded="BubbleImage_Loaded"
+                            Stretch="Uniform"
+                            Tapped="BubbleImage_Tapped"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            FontSize="12"
+                            Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
+                            Opacity="0.85"
+                            Tag="ImgFallback"
+                            Tapped="ImgFallback_Tapped"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <conv:MessageBubbleTemplateSelector
+            x:Key="BubbleSelector"
+            MediaBubbleTemplate="{StaticResource MediaBubbleTemplate}"
+            TextBubbleTemplate="{StaticResource TextBubbleTemplate}" />
+    </UserControl.Resources>
+
+    <Grid Background="#FFFFFF">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Padding="12,8" Background="#F3F4F8" BorderBrush="#E2E4EC" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                FontSize="16"
+                FontWeight="SemiBold"
+                Text="{Binding Title}"
+                TextTrimming="CharacterEllipsis" />
+            <Button
+                Grid.Column="1"
+                Padding="10,4"
+                Command="{Binding LoadOlderCommand}"
+                Content="Older"
+                FontSize="12"
+                Visibility="{Binding HasMoreHistory, Converter={StaticResource BoolToVis}}" />
+        </Grid>
+
+        <ListView
+            x:Name="MessageListView"
+            Grid.Row="1"
+            Padding="8"
+            IsItemClickEnabled="False"
+            ItemTemplateSelector="{StaticResource BubbleSelector}"
+            ItemsSource="{Binding Messages}"
+            Loaded="MessageListView_Loaded"
+            SelectionMode="None"
+            ShowsScrollingPlaceholders="False">
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView" Loaded="MsgStackPanel_Loaded" />
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="0,4" />
+                    <Setter Property="MinHeight" Value="24" />
+                </Style>
+            </ListView.ItemContainerStyle>
+        </ListView>
+
+        <Button
+            x:Name="AudioStatusBanner"
+            Grid.Row="1"
+            Margin="0,8,0,0"
+            Padding="12,6"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Top"
+            Background="#CC222222"
+            Click="AudioStatusBanner_Click"
+            Foreground="White"
+            Visibility="Collapsed">
+            <TextBlock x:Name="AudioStatusText" FontSize="12" Foreground="White" Text="🔊 播放中" />
+        </Button>
+
+        <Button
+            x:Name="ScrollToBottomPill"
+            Grid.Row="1"
+            Margin="0,0,16,12"
+            Padding="12,6"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Background="{StaticResource AnnaAccentBrush}"
+            Click="ScrollToBottomPill_Click"
+            Foreground="White"
+            Visibility="Collapsed">
+            <TextBlock x:Name="ScrollToBottomText" FontSize="12" Foreground="White" Text="↓ 0 則新訊息" />
+        </Button>
+
+        <Grid
+            Grid.Row="2"
+            Padding="10,6"
+            Background="#EFEFF5"
+            Visibility="{Binding HasReplyTarget, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                FontSize="12"
+                Foreground="#555"
+                Text="{Binding ReplyTarget.SenderName}"
+                TextTrimming="CharacterEllipsis" />
+            <Button
+                Grid.Column="1"
+                Padding="8,2"
+                Command="{Binding ClearReplyTargetCommand}"
+                Content="X"
+                FontSize="11" />
+        </Grid>
+
+        <Grid
+            x:Name="StickerPickerPanel"
+            Grid.Row="3"
+            Height="230"
+            Padding="8"
+            Background="#F7F8FA"
+            BorderBrush="#E2E4EC"
+            BorderThickness="0,1,0,0"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    x:Name="TabQqFacesBtn"
+                    Grid.Column="0"
+                    Margin="0,0,6,0"
+                    Padding="10,3"
+                    Background="{StaticResource AnnaAccentBrush}"
+                    Click="TabQqFaces_Click"
+                    Content="QQ 表情"
+                    FontSize="12"
+                    Foreground="White" />
+                <Button
+                    x:Name="TabCustomStickersBtn"
+                    Grid.Column="1"
+                    Margin="0,0,8,0"
+                    Padding="10,3"
+                    Click="TabCustomStickers_Click"
+                    Content="收藏表情"
+                    FontSize="12"
+                    Visibility="{Binding SupportsCustomStickers, Converter={StaticResource BoolToVis}}" />
+                <TextBlock
+                    x:Name="StickerCountLabel"
+                    Grid.Column="2"
+                    VerticalAlignment="Center"
+                    FontSize="11"
+                    Foreground="#666"
+                    Text="{Binding StickerCountStatus}"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="LoadMoreStickersBtn"
+                    Grid.Column="3"
+                    Padding="8,2"
+                    Command="{Binding LoadMoreStickersCommand}"
+                    Content="載入更多"
+                    FontSize="11"
+                    Visibility="Collapsed" />
+            </Grid>
+            <GridView
+                x:Name="SystemFaceGrid"
+                Grid.Row="1"
+                IsItemClickEnabled="True"
+                ItemClick="SystemFaceGrid_ItemClick"
+                ItemsSource="{Binding SystemFaces}"
+                SelectionMode="None">
+                <GridView.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Width="46" Padding="3" ToolTipService.ToolTip="{Binding Name}">
+                            <Image
+                                Width="34"
+                                Height="34"
+                                DataContextChanged="FaceIcon_DataContextChanged"
+                                ImageFailed="FaceIcon_ImageFailed"
+                                Loaded="FaceIcon_Loaded"
+                                Stretch="Uniform" />
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                FontSize="10"
+                                MaxLines="1"
+                                Tag="FaceFallback"
+                                Text="{Binding Name}"
+                                TextTrimming="CharacterEllipsis"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+            <GridView
+                x:Name="StickerGrid"
+                Grid.Row="1"
+                IsItemClickEnabled="True"
+                ItemClick="StickerGrid_ItemClick"
+                ItemsSource="{Binding CustomStickerUrls}"
+                Loaded="StickerGrid_Loaded"
+                SelectionMode="None"
+                Visibility="Collapsed">
+                <GridView.ItemTemplate>
+                    <DataTemplate>
+                        <Image
+                            Width="64"
+                            Height="64"
+                            Margin="4"
+                            DataContextChanged="StickerThumb_DataContextChanged"
+                            Loaded="StickerThumb_Loaded"
+                            Stretch="UniformToFill" />
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+        </Grid>
+
+        <Grid
+            x:Name="VoiceRecordBar"
+            Grid.Row="2"
+            Padding="10,6"
+            Background="#EAE4F8"
+            Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                x:Name="VoiceRecordStatusText"
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                FontSize="13"
+                FontWeight="SemiBold"
+                Foreground="#5E4396"
+                Text="🎤 錄音中 0:00" />
+            <Button
+                Grid.Column="1"
+                Margin="0,0,6,0"
+                Padding="10,4"
+                Click="VoiceCancel_Click"
+                Content="取消"
+                FontSize="12" />
+            <Button
+                Grid.Column="2"
+                Padding="10,4"
+                Background="{StaticResource AnnaAccentBrush}"
+                Click="VoiceSend_Click"
+                Content="發送語音"
+                FontSize="12"
+                Foreground="White" />
+        </Grid>
+
+        <Grid Grid.Row="4" Padding="6,8" Background="#F7F8FA" BorderBrush="#E2E4EC" BorderThickness="0,1,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="StickerBtn"
+                Grid.Column="0"
+                Height="36"
+                Margin="0,0,4,0"
+                Padding="8,0"
+                Click="StickerBtn_Click"
+                Content="☺"
+                FontSize="16"
+                ToolTipService.ToolTip="QQ 表情 / 收藏表情" />
+            <Button
+                x:Name="AttachBtn"
+                Grid.Column="1"
+                Height="36"
+                Margin="0,0,4,0"
+                Padding="9,0"
+                Content="+"
+                FontSize="17"
+                ToolTipService.ToolTip="拍照 / 圖片 / 檔案">
+                <Button.Flyout>
+                    <Flyout x:Name="AttachFlyout" Placement="Top">
+                        <StackPanel MinWidth="150">
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="6,8"
+                                Background="Transparent"
+                                Click="CameraCapture_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets" FontSize="15" Glyph="&#xE722;" />
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="14" Text="拍照傳送" />
+                                </Grid>
+                            </Button>
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="6,8"
+                                Background="Transparent"
+                                Click="PickImage_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets" FontSize="15" Glyph="&#xEB9F;" />
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="14" Text="選擇圖片" />
+                                </Grid>
+                            </Button>
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Padding="6,8"
+                                Background="Transparent"
+                                Click="PickFile_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" HorizontalAlignment="Left" FontFamily="Segoe MDL2 Assets" FontSize="15" Glyph="&#xE723;" />
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="14" Text="傳送檔案" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button
+                x:Name="VoiceRecordBtn"
+                Grid.Column="2"
+                Height="36"
+                Margin="0,0,4,0"
+                Padding="8,0"
+                Click="VoiceRecordBtn_Click"
+                Content="&#xE720;"
+                FontFamily="Segoe MDL2 Assets"
+                FontSize="15"
+                ToolTipService.ToolTip="錄製語音" />
+            <TextBox
+                x:Name="InputBox"
+                Grid.Column="3"
+                Margin="0,0,6,0"
+                AcceptsReturn="True"
+                KeyDown="InputBox_KeyDown"
+                MaxHeight="100"
+                PlaceholderText="Type a message..."
+                Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                TextWrapping="Wrap" />
+            <Button
+                Grid.Column="4"
+                Height="36"
+                Padding="12,0"
+                Background="{StaticResource AnnaAccentBrush}"
+                Command="{Binding SendTextCommand}"
+                Content="Send"
+                Foreground="White" />
+        </Grid>
+
+        <MediaElement
+            x:Name="AudioPlayer"
+            Grid.Row="0"
+            Width="1"
+            Height="1"
+            AutoPlay="True"
+            IsHitTestVisible="False"
+            MediaEnded="AudioPlayer_MediaEnded"
+            MediaFailed="AudioPlayer_MediaFailed"
+            Opacity="0" />
+
+        <Grid
+            x:Name="ForwardDetailOverlay"
+            Grid.RowSpan="5"
+            Background="{StaticResource AnnaBackgroundBrush}"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Padding="12,8" Background="{StaticResource AnnaAccentBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    Grid.Column="0"
+                    Padding="10,4"
+                    Click="CloseForwardOverlay_Click"
+                    Content="← Back"
+                    Foreground="White" />
+                <TextBlock
+                    x:Name="ForwardOverlayTitle"
+                    Grid.Column="1"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Foreground="White"
+                    Text="聊天記錄" />
+            </Grid>
+            <ListView x:Name="ForwardDetailList" Grid.Row="1" Padding="10" SelectionMode="None">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Margin="0,4" Padding="10,8" Background="White" CornerRadius="6">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold" Foreground="#5E4396" Text="{Binding SenderName}" />
+                                    <TextBlock FontSize="11" Foreground="#888" Text="{Binding Timestamp, Converter={StaticResource ShortTime}}" />
+                                </StackPanel>
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    FontSize="13"
+                                    Foreground="#1E1E22"
+                                    Text="{Binding Converter={StaticResource BodyText}}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{Binding Converter={StaticResource BodyTextVis}}" />
+                                <ItemsControl
+                                    Margin="0,4,0,0"
+                                    ItemsSource="{Binding Converter={StaticResource FaceItems}}"
+                                    Visibility="{Binding Converter={StaticResource FaceVis}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,4,0" Orientation="Horizontal">
+                                                <Image
+                                                    Width="32"
+                                                    Height="32"
+                                                    DataContextChanged="FaceIcon_DataContextChanged"
+                                                    ImageFailed="FaceIcon_ImageFailed"
+                                                    Loaded="FaceIcon_Loaded"
+                                                    Stretch="Uniform"
+                                                    ToolTipService.ToolTip="{Binding DisplayName}" />
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="#1E1E22"
+                                                    Tag="FaceFallback"
+                                                    Text="{Binding DisplayName}"
+                                                    Visibility="Collapsed" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Border
+                                    Margin="0,4,0,0"
+                                    Padding="8,6"
+                                    Background="#18000000"
+                                    BorderBrush="#765CA8"
+                                    BorderThickness="3,0,0,0"
+                                    CornerRadius="4"
+                                    Tapped="ForwardCard_Tapped"
+                                    Visibility="{Binding Converter={StaticResource FwdVis}}">
+                                    <StackPanel>
+                                        <TextBlock
+                                            FontSize="12"
+                                            FontWeight="SemiBold"
+                                            Foreground="#1E1E22"
+                                            Text="{Binding Converter={StaticResource FwdTitle}}" />
+                                        <TextBlock
+                                            Margin="0,2,0,0"
+                                            FontSize="11"
+                                            Foreground="#444444"
+                                            Text="{Binding Converter={StaticResource FwdPreview}}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                                <Border
+                                    Margin="0,4,0,0"
+                                    Padding="8,6"
+                                    Background="#20000000"
+                                    CornerRadius="18"
+                                    Tapped="AudioBubble_Tapped"
+                                    Visibility="{Binding Converter={StaticResource AudioVis}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Grid.Column="0"
+                                            Width="26"
+                                            Height="26"
+                                            Margin="0,0,8,0"
+                                            Background="{StaticResource AnnaAccentBrush}"
+                                            CornerRadius="13">
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                FontFamily="Segoe MDL2 Assets"
+                                                FontSize="11"
+                                                Foreground="White"
+                                                Text="{Binding AudioPlayGlyph}" />
+                                        </Border>
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            Margin="0,0,8,0"
+                                            VerticalAlignment="Center"
+                                            Orientation="Horizontal">
+                                            <Rectangle Width="2" Height="8" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.7" />
+                                            <Rectangle Width="2" Height="14" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.85" />
+                                            <Rectangle Width="2" Height="10" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.7" />
+                                            <Rectangle Width="2" Height="18" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.9" />
+                                            <Rectangle Width="2" Height="12" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.75" />
+                                            <Rectangle Width="2" Height="20" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.9" />
+                                            <Rectangle Width="2" Height="9" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.65" />
+                                            <Rectangle Width="2" Height="16" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.85" />
+                                            <Rectangle Width="2" Height="13" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.75" />
+                                            <Rectangle Width="2" Height="9" Margin="1,0" RadiusX="1" RadiusY="1" Fill="#1E1E22" Opacity="0.65" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            MinWidth="30"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            Foreground="#1E1E22"
+                                            Text="{Binding AudioDurationText}" />
+                                    </Grid>
+                                </Border>
+                                <Border
+                                    Margin="0,4,0,0"
+                                    Padding="10,8"
+                                    Background="#20000000"
+                                    CornerRadius="6"
+                                    Tapped="VideoBubble_Tapped"
+                                    Visibility="{Binding Converter={StaticResource VideoVis}}">
+                                    <TextBlock
+                                        FontSize="13"
+                                        Foreground="#1E1E22"
+                                        Text="{Binding Converter={StaticResource VideoText}}" />
+                                </Border>
+                                <Border
+                                    Margin="0,4,0,0"
+                                    Padding="10,8"
+                                    Background="#18000000"
+                                    CornerRadius="6"
+                                    Tapped="FileCard_Tapped"
+                                    Visibility="{Binding Converter={StaticResource FileVis}}">
+                                    <StackPanel>
+                                        <TextBlock
+                                            FontSize="13"
+                                            FontWeight="SemiBold"
+                                            Foreground="#1E1E22"
+                                            Text="{Binding Converter={StaticResource FileTitle}}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            Margin="0,2,0,0"
+                                            FontSize="11"
+                                            Foreground="#555555"
+                                            Text="{Binding Converter={StaticResource FileSubtitle}}" />
+                                    </StackPanel>
+                                </Border>
+                                <Image
+                                    Margin="0,4,0,0"
+                                    MaxWidth="240"
+                                    MaxHeight="240"
+                                    HorizontalAlignment="Left"
+                                    DataContextChanged="BubbleImage_DataContextChanged"
+                                    ImageFailed="BubbleImage_ImageFailed"
+                                    Loaded="BubbleImage_Loaded"
+                                    Stretch="Uniform"
+                                    Tapped="BubbleImage_Tapped"
+                                    Visibility="Collapsed" />
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    FontSize="12"
+                                    Foreground="#555555"
+                                    Tag="ImgFallback"
+                                    Tapped="ImgFallback_Tapped"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+
+        <Grid
+            x:Name="VideoPreviewOverlay"
+            Grid.RowSpan="5"
+            Background="#E6000000"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Padding="12,8" Background="#222222">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Padding="10,4" Click="CloseVideoOverlay_Click" Content="← Back" Foreground="White" />
+                <TextBlock
+                    x:Name="VideoOverlayStatus"
+                    Grid.Column="1"
+                    Margin="12,0,8,0"
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    Foreground="White"
+                    Text="影片播放"
+                    TextTrimming="CharacterEllipsis" />
+                <Button
+                    x:Name="VideoTranscodeBtn"
+                    Grid.Column="2"
+                    Padding="10,4"
+                    Background="#765CA8"
+                    Click="VideoTranscodeBtn_Click"
+                    Content="H.264 轉碼"
+                    FontSize="12"
+                    Foreground="White" />
+            </Grid>
+            <MediaElement
+                x:Name="VideoPlayer"
+                Grid.Row="1"
+                AreTransportControlsEnabled="True"
+                AutoPlay="True"
+                MediaFailed="VideoPlayer_MediaFailed"
+                RealTimePlayback="True"
+                Stretch="Uniform" />
+        </Grid>
+
+        <Grid
+            x:Name="TextPreviewOverlay"
+            Grid.RowSpan="5"
+            Background="{StaticResource AnnaBackgroundBrush}"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Padding="12,8" Background="{StaticResource AnnaAccentBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Padding="10,4" Click="CloseTextPreview_Click" Content="← Back" Foreground="White" />
+                <TextBlock
+                    x:Name="TextPreviewTitle"
+                    Grid.Column="1"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Foreground="White"
+                    Text="檔案預覽"
+                    TextTrimming="CharacterEllipsis" />
+            </Grid>
+            <ScrollViewer Grid.Row="1" Padding="12">
+                <TextBlock
+                    x:Name="TextPreviewBody"
+                    FontFamily="Consolas"
+                    FontSize="13"
+                    Foreground="#1E1E22"
+                    IsTextSelectionEnabled="True"
+                    TextWrapping="Wrap" />
+            </ScrollViewer>
+        </Grid>
+
+        <Grid
+            x:Name="ImagePreviewOverlay"
+            Grid.RowSpan="5"
+            Background="#E6000000"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Padding="10,8" Background="#222222">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0" Padding="10,4" Click="CloseImagePreview_Click" Content="← Back" Foreground="White" />
+                <TextBlock
+                    x:Name="PreviewZoomLabel"
+                    Grid.Column="1"
+                    Margin="10,0"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Foreground="#CCCCCC"
+                    Text="1.0x" />
+                <Button Grid.Column="2" Margin="0,0,4,0" Padding="10,4" Click="PreviewZoomOut_Click" Content="－" Foreground="White" />
+                <Button Grid.Column="3" Margin="0,0,4,0" Padding="10,4" Click="PreviewZoomReset_Click" Content="1:1" FontSize="12" Foreground="White" />
+                <Button Grid.Column="4" Padding="10,4" Click="PreviewZoomIn_Click" Content="＋" Foreground="White" />
+            </Grid>
+            <ScrollViewer
+                x:Name="PreviewZoomScrollViewer"
+                Grid.Row="1"
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Enabled"
+                MaxZoomFactor="5.0"
+                MinZoomFactor="1.0"
+                SizeChanged="PreviewZoomScrollViewer_SizeChanged"
+                VerticalScrollBarVisibility="Auto"
+                VerticalScrollMode="Enabled"
+                ViewChanged="PreviewZoomScrollViewer_ViewChanged"
+                ZoomMode="Enabled">
+                <Image
+                    x:Name="PreviewFullImage"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    DoubleTapped="PreviewFullImage_DoubleTapped"
+                    Stretch="Uniform" />
+            </ScrollViewer>
+        </Grid>
+
+        <Grid
+            x:Name="PhotoConfirmOverlay"
+            Grid.RowSpan="5"
+            Background="#E6000000"
+            Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Padding="12,10" Background="#222222">
+                <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="White" Text="預覽圖片（發送後不留存本機）" />
+            </Grid>
+            <Image x:Name="ConfirmPhotoImage" Grid.Row="1" Margin="16" Stretch="Uniform" />
+            <Grid Grid.Row="2" Padding="16,12" Background="#222222">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button
+                    Grid.Column="0"
+                    HorizontalAlignment="Stretch"
+                    Padding="0,10"
+                    Click="CancelPhotoConfirm_Click"
+                    Content="取消"
+                    Foreground="White" />
+                <Button
+                    Grid.Column="2"
+                    HorizontalAlignment="Stretch"
+                    Padding="0,10"
+                    Background="{StaticResource AnnaAccentBrush}"
+                    Click="SendPhotoConfirm_Click"
+                    Content="傳送圖片"
+                    Foreground="White" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

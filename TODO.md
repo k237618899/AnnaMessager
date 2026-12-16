@@ -1,0 +1,33 @@
+# AnnaMessagerNext TODO & 開發路線圖
+
+## 已完成里程碑 (v1.0.13)
+
+- [x] **核心協定與架構分離**：建立純 `Anna.Core`（`netstandard1.4` + `net10.0`），統一 OneBot v11 WS 與 Milky 抽象介面。
+- [x] **低記憶體最佳化**：UWP 圖片解碼寬度限制 (`DecodePixelWidth`)、快取容量上限與圖片點擊重試＋詳細除錯彈窗。
+- [x] **多媒體完整支援**：
+  - [x] 多層巢狀轉發 (`Forward`) 預覽與圖片載入。
+  - [x] 語音訊息播放（含本地 `Base64Data`／`ftyp` M4A 與後端 `get_msg` 自動補齊）。
+  - [x] 自發圖片本地即時預覽與後端 URL 自動水合（消除發圖瞬間「載入失敗」提示）。
+  - [x] 拍照直接發送、檔案上傳與群檔案多媒體直開。
+- [x] **表情系統**：
+  - [x] 336 組 QQ 系統表情 PNG 顯示與「QQ 表情」／「收藏表情」雙分頁選單。
+- [x] **通知與背景保活**：
+  - [x] 群組／私聊單獨靜音與「預設靜音所有群組」開關。
+  - [x] 背景通知雙模式切換開關（模式 A：`ExtendedExecutionSession` 即時保活 / 模式 B：`TimeTrigger` 每 15 分鐘定時輪詢）。
+- [x] **FFmpeg 雲端媒體代理**：Docker Compose / systemd 常駐腳本與限流環境變數支援。
+
+---
+
+## 待辦與後續計畫
+
+### 近期實機驗證與文件
+- [ ] 在 **Android 實體翻蓋機** 安裝 `com.annanext.flip-Signed.apk`，以 `adb exec-out screencap -p > docs/screenshots/android-flip.png` 補充 Android 端去識別化截圖至 README。
+- [ ] 在 Lumia 950 XL (`v1.0.13.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
+
+### 功能改進（計畫中）
+- [ ] **背景即時推送進階版（模式 C）**：研究將底層 WebSocket 改寫至 UWP `StreamSocket` + `ControlChannelTrigger`，嘗試在不依賴商店 WNS 的前提下於 WP10M 實現低耗電即時推送。
+- [ ] **Android 翻蓋機增強**：
+  - [ ] 聊天室內新增快速發送「QQ 系統表情」與「語音錄製」選單（適配純實體方向鍵）。
+  - [ ] 將 `MessageAdapter` 滾動預載與本地圖檔快取進一步壓縮以適配 512MB~1GB 舊款按鍵機。
+- [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
+- [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。

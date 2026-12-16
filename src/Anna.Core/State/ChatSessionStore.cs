@@ -1,0 +1,896 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Anna.Core.Abstractions;
+using Anna.Core.Domain;
+
+namespace Anna.Core.State
+{
+    /// <summary>
+    /// Central thread-safe reactive store managing active backend session, conversations, deduplicated messages, and contacts.
+    /// </summary>
+    public sealed class ChatSessionStore : IDisposable
+    {
+        private readonly IChatBackendFactory _backendFactory;
+        private readonly IChatRepository _repository;
+        private readonly INotificationService _notifications;
+        private readonly ISettingsStore _settings;
+        private readonly object _syncRoot = new object();
+
+        private readonly Dictionary<ConversationKey, ConversationSummary> _conversations = new Dictionary<ConversationKey, ConversationSummary>();
+        private readonly Dictionary<ConversationKey, List<UnifiedMessage>> _messagesByChat = new Dictionary<ConversationKey, List<UnifiedMessage>>();
+        private readonly Dictionary<ConversationKey, HashSet<string>> _messageIdsByChat = new Dictionary<ConversationKey, HashSet<string>>();
+        private readonly Dictionary<string, ContactInfo> _contactsById = new Dictionary<string, ContactInfo>(StringComparer.Ordinal);
+        private readonly Dictionary<string, GroupInfo> _groupsById = new Dictionary<string, GroupInfo>(StringComparer.Ordinal);
+
+        private static readonly BackendCapabilities DefaultCapabilities = new BackendCapabilities
+        {
+            SupportsRecentContacts = true
+        };
+
+        private IChatBackend _backend;
+        private readonly SemaphoreSlim _resumeLock = new SemaphoreSlim(1, 1);
+        private bool _enableNotifications = true;
+        private bool _muteAllGroupsByDefault;
+        private volatile bool _isInBackground;
+        private bool _disposed;
+
+        public ChatSessionStore(
+            IChatBackendFactory backendFactory,
+            IChatRepository repository = null,
+            INotificationService notifications = null,
+            ISettingsStore settings = null)
+        {
+            _backendFactory = backendFactory ?? throw new ArgumentNullException(nameof(backendFactory));
+            _repository = repository ?? new InMemoryChatRepository();
+            _notifications = notifications;
+            _settings = settings;
+        }
+
+        public ServerProfile ActiveProfile { get; private set; }
+        public SelfProfile SelfProfile { get; private set; }
+        public ConversationKey? ActiveConversation { get; private set; }
+
+        public bool IsInBackground
+        {
+            get => _isInBackground;
+            set => _isInBackground = value;
+        }
+
+        public ConnectionState ConnectionState => _backend?.ConnectionState ?? ConnectionState.Disconnected;
+        public string LastConnectionReason { get; private set; }
+        public BackendCapabilities Capabilities => _backend?.Capabilities ?? DefaultCapabilities;
+
+        public event EventHandler<ConnectionChangedNotice> ConnectionStateChanged;
+        public event EventHandler ConversationsChanged;
+        public event EventHandler<UnifiedMessage> MessageAdded;
+        public event EventHandler<MessageRecalledNotice> MessageRecalled;
+        public event EventHandler<MessageRemovedNotice> MessageRemoved;
+        public event EventHandler DirectoryUpdated;
+        public event EventHandler CapabilitiesChanged;
+        public event EventHandler<AppPreferences> PreferencesApplied;
+
+        public void ApplyPreferences(AppPreferences preferences)
+        {
+            if (preferences == null) return;
+            var changed = false;
+            lock (_syncRoot)
+            {
+                _enableNotifications = preferences.EnableNotifications;
+                var newlyEnabledMuteGroups = !_muteAllGroupsByDefault && preferences.MuteAllGroupsByDefault;
+                _muteAllGroupsByDefault = preferences.MuteAllGroupsByDefault;
+                if (newlyEnabledMuteGroups)
+                {
+                    foreach (var conv in _conversations.Values)
+                    {
+                        if (conv.Key.Type == ConversationType.Group && !conv.IsMuted)
+                        {
+                            conv.IsMuted = true;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                _ = PersistConversationsAsync();
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            }
+
+            PreferencesApplied?.Invoke(this, preferences);
+        }
+
+        public async Task EnsureConnectedAfterResumeAsync(CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var profile = ActiveProfile;
+            if (profile == null || _disposed) return;
+
+            await _resumeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_disposed || ActiveProfile == null) return;
+                if (ConnectionState == ConnectionState.Connected) return;
+                await ConnectAndSyncAsync(ActiveProfile, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                _resumeLock.Release();
+            }
+        }
+
+        public async Task ConnectAndSyncAsync(ServerProfile profile, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+
+            await DisconnectAsync().ConfigureAwait(false);
+            if (_settings != null)
+            {
+                var prefs = await _settings.GetPreferencesAsync(cancellationToken).ConfigureAwait(false);
+                ApplyPreferences(prefs);
+            }
+            await LoadCachedStateAsync(cancellationToken).ConfigureAwait(false);
+
+            ActiveProfile = profile;
+            var backend = _backendFactory.Create(profile.Protocol);
+            backend.ConnectionStateChanged += OnBackendConnectionChanged;
+            backend.MessageReceived += OnBackendMessageReceived;
+            backend.MessageRecalled += OnBackendMessageRecalled;
+            _backend = backend;
+            CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+
+            await backend.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
+            SelfProfile = await backend.GetSelfProfileAsync(cancellationToken).ConfigureAwait(false);
+
+            await RefreshDirectoryAsync(cancellationToken).ConfigureAwait(false);
+            await RefreshRecentConversationsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task DisconnectAsync()
+        {
+            var backend = _backend;
+            _backend = null;
+            if (backend != null)
+            {
+                backend.ConnectionStateChanged -= OnBackendConnectionChanged;
+                backend.MessageReceived -= OnBackendMessageReceived;
+                backend.MessageRecalled -= OnBackendMessageRecalled;
+                try { await backend.DisconnectAsync().ConfigureAwait(false); } catch { }
+                try { backend.Dispose(); } catch { }
+            }
+        }
+
+        public void SetActiveConversation(ConversationKey? key)
+        {
+            ConversationSummary clearedConv = null;
+            lock (_syncRoot)
+            {
+                ActiveConversation = key;
+                if (key.HasValue && _conversations.TryGetValue(key.Value, out var summary) && summary.UnreadCount > 0)
+                {
+                    summary.UnreadCount = 0;
+                    clearedConv = summary;
+                }
+            }
+
+            if (clearedConv != null)
+            {
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+                _ = MarkRemoteReadSafeAsync(clearedConv);
+            }
+        }
+
+        public IList<ConversationSummary> GetConversationsSnapshot()
+        {
+            lock (_syncRoot)
+            {
+                return _conversations.Values
+                    .OrderByDescending(c => c.IsPinned)
+                    .ThenByDescending(c => c.LastMessageTime)
+                    .Select(c => c.Clone(suppressNotifications: false))
+                    .ToList();
+            }
+        }
+
+        public IList<UnifiedMessage> GetMessagesSnapshot(ConversationKey key)
+        {
+            lock (_syncRoot)
+            {
+                return _messagesByChat.TryGetValue(key, out var list)
+                    ? list.OrderBy(m => m.Timestamp).ThenBy(m => m.Sequence).ToList()
+                    : new List<UnifiedMessage>();
+            }
+        }
+
+        public UnifiedMessage TryGetMessage(ConversationKey key, string messageId)
+        {
+            if (!key.IsValid || string.IsNullOrEmpty(messageId)) return null;
+            lock (_syncRoot)
+            {
+                if (_messagesByChat.TryGetValue(key, out var list))
+                {
+                    return list.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.Ordinal));
+                }
+                return null;
+            }
+        }
+
+        public async Task<UnifiedMessage> ResolveMessageAsync(
+            ConversationKey key,
+            string messageId,
+            CancellationToken cancellationToken = default(CancellationToken),
+            bool forceRemote = false)
+        {
+            if (!forceRemote)
+            {
+                var local = TryGetMessage(key, messageId);
+                if (local != null) return local;
+            }
+
+            var backend = _backend;
+            if (backend == null || string.IsNullOrEmpty(messageId)) return null;
+            return await backend.GetMessageAsync(key, messageId, cancellationToken).ConfigureAwait(false);
+        }
+
+        public IList<ContactInfo> GetContactsSnapshot()
+        {
+            lock (_syncRoot)
+            {
+                return _contactsById.Values.OrderBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
+
+        public IList<GroupInfo> GetGroupsSnapshot()
+        {
+            lock (_syncRoot)
+            {
+                return _groupsById.Values.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+        }
+
+        public ConversationSummary GetOrCreateConversation(ConversationKey key, string fallbackTitle = null)
+        {
+            lock (_syncRoot)
+            {
+                if (_conversations.TryGetValue(key, out var existing))
+                {
+                    return existing.Clone(suppressNotifications: false);
+                }
+
+                var title = !string.IsNullOrEmpty(fallbackTitle) ? fallbackTitle : ResolveDisplayTitleLocked(key);
+                var created = new ConversationSummary
+                {
+                    SuppressNotifications = true,
+                    Key = key,
+                    Title = title,
+                    AvatarUrl = BuildAvatarUrl(key),
+                    LastMessageTime = DateTimeOffset.UtcNow,
+                    IsMuted = key.Type == ConversationType.Group && _muteAllGroupsByDefault
+                };
+                _conversations[key] = created;
+                return created.Clone(suppressNotifications: false);
+            }
+        }
+
+        public async Task RefreshDirectoryAsync(CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null) return;
+
+            var friends = await backend.GetFriendsAsync(false, cancellationToken).ConfigureAwait(false);
+            var groups = await backend.GetGroupsAsync(false, cancellationToken).ConfigureAwait(false);
+
+            lock (_syncRoot)
+            {
+                _contactsById.Clear();
+                foreach (var f in friends) _contactsById[f.UserId] = f;
+
+                _groupsById.Clear();
+                foreach (var g in groups) _groupsById[g.GroupId] = g;
+
+                foreach (var conv in _conversations.Values)
+                {
+                    var resolved = ResolveDisplayTitleLocked(conv.Key);
+                    if (!string.IsNullOrEmpty(resolved) && resolved != conv.Key.PeerId)
+                    {
+                        conv.Title = resolved;
+                    }
+                }
+            }
+
+            await _repository.SaveContactsAsync(friends, cancellationToken).ConfigureAwait(false);
+            await _repository.SaveGroupsAsync(groups, cancellationToken).ConfigureAwait(false);
+            DirectoryUpdated?.Invoke(this, EventArgs.Empty);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public async Task RefreshRecentConversationsAsync(CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null) return;
+
+            var prevRecent = backend.Capabilities.SupportsRecentContacts;
+            var recents = await backend.GetRecentConversationsAsync(50, cancellationToken).ConfigureAwait(false);
+            if (prevRecent != backend.Capabilities.SupportsRecentContacts)
+            {
+                CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+            }
+            if (recents.Count == 0)
+            {
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            lock (_syncRoot)
+            {
+                foreach (var item in recents)
+                {
+                    if (_conversations.TryGetValue(item.Key, out var existing))
+                    {
+                        existing.Title = string.IsNullOrEmpty(item.Title) ? existing.Title : item.Title;
+                        if (item.LastMessageTime >= existing.LastMessageTime)
+                        {
+                            existing.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(item.LastMessagePreview);
+                            existing.LastMessageTime = item.LastMessageTime;
+                            existing.LastMessageId = item.LastMessageId;
+                        }
+                    }
+                    else
+                    {
+                        if (string.IsNullOrEmpty(item.Title) || item.Title == item.Key.PeerId)
+                        {
+                            item.Title = ResolveDisplayTitleLocked(item.Key);
+                        }
+                        if (item.Key.Type == ConversationType.Group && _muteAllGroupsByDefault)
+                        {
+                            item.IsMuted = true;
+                        }
+                        item.SuppressNotifications = true;
+                        item.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(item.LastMessagePreview);
+                        _conversations[item.Key] = item;
+                    }
+                }
+            }
+
+            await PersistConversationsAsync().ConfigureAwait(false);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public async Task<HistoryPage> LoadMoreHistoryAsync(
+            ConversationKey key,
+            string cursor = null,
+            int count = 20,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var cached = string.IsNullOrEmpty(cursor)
+                ? await _repository.LoadMessagesAsync(key, Math.Max(count, 50), cancellationToken).ConfigureAwait(false)
+                : (IList<UnifiedMessage>)new List<UnifiedMessage>();
+            if (cached.Count > 0)
+            {
+                MergeMessages(key, cached);
+            }
+
+            var backend = _backend;
+            if (backend == null || !backend.Capabilities.SupportsRemoteHistory)
+            {
+                return new HistoryPage { Messages = cached, HasMore = false };
+            }
+
+            var page = await backend.GetHistoryAsync(key, cursor, count, cancellationToken).ConfigureAwait(false);
+            if (page.Messages.Count > 0)
+            {
+                MergeMessages(key, page.Messages);
+                await PersistMessagesAsync(key).ConfigureAwait(false);
+            }
+            return page;
+        }
+
+        public async Task<UnifiedMessage> SendMessageAsync(
+            ConversationKey key,
+            IList<UnifiedSegment> segments,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var tempId = $"local_{Guid.NewGuid():N}";
+            var selfId = SelfProfile?.UserId ?? string.Empty;
+            var selfName = SelfProfile?.Nickname ?? "Me";
+
+            var optimistic = new UnifiedMessage
+            {
+                MessageId = tempId,
+                Sequence = 0,
+                Conversation = key,
+                SenderId = selfId,
+                SenderName = selfName,
+                SenderAvatarUrl = SelfProfile?.AvatarUrl ?? string.Empty,
+                IsFromSelf = true,
+                Timestamp = DateTimeOffset.UtcNow,
+                SendState = MessageSendState.Sending,
+                Segments = segments,
+                FallbackText = SegmentPreviewFormatter.BuildPreviewText(segments)
+            };
+
+            UpsertMessage(optimistic, incrementUnread: false, isLiveMessage: true);
+            MessageAdded?.Invoke(this, optimistic);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+
+            var backend = _backend;
+            if (backend == null)
+            {
+                optimistic.SendState = MessageSendState.Failed;
+                return optimistic;
+            }
+
+            var result = await backend.SendMessageAsync(key, segments, cancellationToken).ConfigureAwait(false);
+            if (result.Success)
+            {
+                var duplicateRemoved = false;
+                lock (_syncRoot)
+                {
+                    if (_messageIdsByChat.TryGetValue(key, out var idSet))
+                    {
+                        idSet.Remove(tempId);
+                        if (!string.IsNullOrEmpty(result.MessageId))
+                        {
+                            // Remove duplicate if echo/message_sent arrived concurrently before HTTP/API returned.
+                            if (idSet.Contains(result.MessageId) && _messagesByChat.TryGetValue(key, out var list))
+                            {
+                                duplicateRemoved = list.Remove(optimistic);
+                            }
+                            else
+                            {
+                                idSet.Add(result.MessageId);
+                                optimistic.MessageId = result.MessageId;
+                            }
+                        }
+                    }
+                    if (!duplicateRemoved)
+                    {
+                        optimistic.Sequence = result.Sequence;
+                        optimistic.SendState = MessageSendState.Sent;
+                        if (result.Timestamp != default(DateTimeOffset))
+                        {
+                            optimistic.Timestamp = result.Timestamp;
+                        }
+                    }
+                }
+                if (duplicateRemoved)
+                {
+                    MessageRemoved?.Invoke(this, new MessageRemovedNotice { Conversation = key, MessageId = tempId });
+                }
+                else if (!string.IsNullOrEmpty(result.MessageId) && HasInlineBase64Media(optimistic))
+                {
+                    await HydrateSentMediaMetadataAsync(backend, key, optimistic, result.MessageId, cancellationToken).ConfigureAwait(false);
+                }
+                await PersistMessagesAsync(key).ConfigureAwait(false);
+            }
+            else
+            {
+                optimistic.SendState = MessageSendState.Failed;
+            }
+
+            return optimistic;
+        }
+
+        private static bool HasInlineBase64Media(UnifiedMessage msg)
+        {
+            if (msg?.Segments == null) return false;
+            foreach (var seg in msg.Segments)
+            {
+                if (seg is ImageSegment img && !string.IsNullOrEmpty(img.Base64Data)) return true;
+                if (seg is AudioSegment aud && !string.IsNullOrEmpty(aud.Base64Data)) return true;
+            }
+            return false;
+        }
+
+        private static async Task HydrateSentMediaMetadataAsync(
+            IChatBackend backend,
+            ConversationKey key,
+            UnifiedMessage optimistic,
+            string messageId,
+            CancellationToken cancellationToken)
+        {
+            if (backend == null || optimistic == null || string.IsNullOrEmpty(messageId)) return;
+            try
+            {
+                var remote = await backend.GetMessageAsync(key, messageId, cancellationToken).ConfigureAwait(false);
+                if (remote?.Segments == null) return;
+
+                var localImg = optimistic.Segments.OfType<ImageSegment>().FirstOrDefault();
+                var remoteImg = remote.Segments.OfType<ImageSegment>().FirstOrDefault();
+                if (localImg != null && remoteImg != null)
+                {
+                    if (!string.IsNullOrEmpty(remoteImg.ResourceId)) localImg.ResourceId = remoteImg.ResourceId;
+                    if (!string.IsNullOrEmpty(remoteImg.Url)) localImg.Url = remoteImg.Url;
+                    if (!string.IsNullOrEmpty(remoteImg.FileName)) localImg.FileName = remoteImg.FileName;
+                    if (remoteImg.Width > 0) localImg.Width = remoteImg.Width;
+                    if (remoteImg.Height > 0) localImg.Height = remoteImg.Height;
+                    if (!string.IsNullOrEmpty(localImg.Url) || !string.IsNullOrEmpty(localImg.ResourceId))
+                    {
+                        localImg.Base64Data = null;
+                    }
+                }
+
+                var localAud = optimistic.Segments.OfType<AudioSegment>().FirstOrDefault();
+                var remoteAud = remote.Segments.OfType<AudioSegment>().FirstOrDefault();
+                if (localAud != null && remoteAud != null)
+                {
+                    if (!string.IsNullOrEmpty(remoteAud.ResourceId)) localAud.ResourceId = remoteAud.ResourceId;
+                    if (!string.IsNullOrEmpty(remoteAud.Url)) localAud.Url = remoteAud.Url;
+                    if (remoteAud.DurationSeconds > 0 && localAud.DurationSeconds <= 0)
+                    {
+                        localAud.DurationSeconds = remoteAud.DurationSeconds;
+                    }
+                    if (!string.IsNullOrEmpty(localAud.Url) || !string.IsNullOrEmpty(localAud.ResourceId))
+                    {
+                        localAud.Base64Data = null;
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public async Task<bool> RecallMessageAsync(ConversationKey key, string messageId, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null || !backend.Capabilities.SupportsRecallMessage) return false;
+
+            var ok = await backend.RecallMessageAsync(key, messageId, cancellationToken).ConfigureAwait(false);
+            if (ok)
+            {
+                ApplyMessageRecall(new MessageRecalledNotice
+                {
+                    Conversation = key,
+                    MessageId = messageId,
+                    OperatorId = SelfProfile?.UserId ?? string.Empty
+                });
+            }
+            return ok;
+        }
+
+        public Task<string> ResolveMediaUrlAsync(string resourceId, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null) return Task.FromResult<string>(null);
+            return backend.ResolveMediaUrlAsync(resourceId, cancellationToken);
+        }
+
+        public async Task<IList<string>> GetCustomStickersAsync(int count = 48, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null || !backend.Capabilities.SupportsCustomStickers)
+            {
+                return new List<string>();
+            }
+
+            var prevSupport = backend.Capabilities.SupportsCustomStickers;
+            var result = await backend.GetCustomStickersAsync(count, cancellationToken).ConfigureAwait(false);
+            if (prevSupport != backend.Capabilities.SupportsCustomStickers)
+            {
+                CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
+            }
+            return result ?? new List<string>();
+        }
+
+        public Task<IList<UnifiedMessage>> GetForwardMessagesAsync(string forwardId, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null || string.IsNullOrEmpty(forwardId))
+            {
+                IList<UnifiedMessage> empty = new List<UnifiedMessage>();
+                return Task.FromResult(empty);
+            }
+            return backend.GetForwardMessagesAsync(forwardId, cancellationToken);
+        }
+
+        public Task<string> ResolveFileUrlAsync(ConversationKey key, FileSegment file, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null || file == null) return Task.FromResult<string>(null);
+            return backend.ResolveFileUrlAsync(key, file, cancellationToken);
+        }
+
+        public async Task<UnifiedMessage> UploadFileAsync(
+            ConversationKey key,
+            string fileName,
+            string base64Data,
+            long fileSizeBytes,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var fileSeg = new FileSegment
+            {
+                FileName = fileName ?? "file",
+                FileSizeBytes = fileSizeBytes
+            };
+            var segments = new List<UnifiedSegment> { fileSeg };
+            var tempId = $"local_{Guid.NewGuid():N}";
+            var optimistic = new UnifiedMessage
+            {
+                MessageId = tempId,
+                Conversation = key,
+                SenderId = SelfProfile?.UserId ?? string.Empty,
+                SenderName = SelfProfile?.Nickname ?? "Me",
+                SenderAvatarUrl = SelfProfile?.AvatarUrl ?? string.Empty,
+                IsFromSelf = true,
+                Timestamp = DateTimeOffset.UtcNow,
+                SendState = MessageSendState.Sending,
+                Segments = segments,
+                FallbackText = SegmentPreviewFormatter.BuildPreviewText(segments)
+            };
+
+            UpsertMessage(optimistic, incrementUnread: false, isLiveMessage: true);
+            MessageAdded?.Invoke(this, optimistic);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+
+            var backend = _backend;
+            if (backend == null)
+            {
+                optimistic.SendState = MessageSendState.Failed;
+                return optimistic;
+            }
+
+            var result = await backend.UploadFileAsync(key, fileName, base64Data, cancellationToken).ConfigureAwait(false);
+            optimistic.SendState = result.Success ? MessageSendState.Sent : MessageSendState.Failed;
+            if (result.Success)
+            {
+                await PersistMessagesAsync(key).ConfigureAwait(false);
+            }
+            return optimistic;
+        }
+
+        public void TogglePin(ConversationKey key)
+        {
+            lock (_syncRoot)
+            {
+                if (_conversations.TryGetValue(key, out var conv))
+                {
+                    conv.IsPinned = !conv.IsPinned;
+                }
+            }
+            _ = PersistConversationsAsync();
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void ToggleMute(ConversationKey key)
+        {
+            lock (_syncRoot)
+            {
+                if (_conversations.TryGetValue(key, out var conv))
+                {
+                    conv.IsMuted = !conv.IsMuted;
+                }
+            }
+            _ = PersistConversationsAsync();
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private async Task LoadCachedStateAsync(CancellationToken ct)
+        {
+            var convs = await _repository.LoadConversationsAsync(ct).ConfigureAwait(false);
+            var contacts = await _repository.LoadContactsAsync(ct).ConfigureAwait(false);
+            var groups = await _repository.LoadGroupsAsync(ct).ConfigureAwait(false);
+
+            lock (_syncRoot)
+            {
+                foreach (var c in convs)
+                {
+                    c.SuppressNotifications = true;
+                    c.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(c.LastMessagePreview);
+                    if (c.Key.Type == ConversationType.Group && _muteAllGroupsByDefault)
+                    {
+                        c.IsMuted = true;
+                    }
+                    _conversations[c.Key] = c;
+                }
+                foreach (var f in contacts) _contactsById[f.UserId] = f;
+                foreach (var g in groups) _groupsById[g.GroupId] = g;
+            }
+
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            DirectoryUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void OnBackendConnectionChanged(object sender, ConnectionChangedNotice notice)
+        {
+            LastConnectionReason = notice?.Reason;
+            ConnectionStateChanged?.Invoke(this, notice);
+        }
+
+        private void OnBackendMessageReceived(object sender, UnifiedMessage message)
+        {
+            var isNew = UpsertMessage(message, incrementUnread: ShouldIncrementUnread(message), isLiveMessage: true);
+            if (!isNew) return;
+
+            MessageAdded?.Invoke(this, message);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            _ = PersistMessagesAsync(message.Conversation);
+            _ = PersistConversationsAsync();
+
+            if (!message.IsFromSelf && _enableNotifications && ShouldIncrementUnread(message) && _notifications != null)
+            {
+                ConversationSummary summary = null;
+                lock (_syncRoot)
+                {
+                    if (_conversations.TryGetValue(message.Conversation, out var raw))
+                    {
+                        summary = raw.Clone(suppressNotifications: true);
+                    }
+                }
+                if (summary != null && !summary.IsMuted)
+                {
+                    _notifications.ShowMessageNotification(summary, message);
+                }
+            }
+        }
+
+        private void OnBackendMessageRecalled(object sender, MessageRecalledNotice notice)
+        {
+            ApplyMessageRecall(notice);
+        }
+
+        private void ApplyMessageRecall(MessageRecalledNotice notice)
+        {
+            lock (_syncRoot)
+            {
+                if (_messagesByChat.TryGetValue(notice.Conversation, out var list))
+                {
+                    var target = list.FirstOrDefault(m => string.Equals(m.MessageId, notice.MessageId, StringComparison.Ordinal));
+                    if (target != null)
+                    {
+                        target.SendState = MessageSendState.Recalled;
+                    }
+                }
+            }
+            MessageRecalled?.Invoke(this, notice);
+        }
+
+        private bool ShouldIncrementUnread(UnifiedMessage message)
+        {
+            if (message.IsFromSelf) return false;
+            if (_isInBackground) return true;
+            return !ActiveConversation.HasValue || ActiveConversation.Value != message.Conversation;
+        }
+
+        private void MergeMessages(ConversationKey key, IList<UnifiedMessage> incoming)
+        {
+            lock (_syncRoot)
+            {
+                foreach (var msg in incoming)
+                {
+                    UpsertMessageLocked(msg, incrementUnread: false, isLiveMessage: false);
+                }
+            }
+        }
+
+        private bool UpsertMessage(UnifiedMessage message, bool incrementUnread, bool isLiveMessage = false)
+        {
+            lock (_syncRoot)
+            {
+                return UpsertMessageLocked(message, incrementUnread, isLiveMessage);
+            }
+        }
+
+        private bool UpsertMessageLocked(UnifiedMessage message, bool incrementUnread, bool isLiveMessage)
+        {
+            var key = message.Conversation;
+            if (!_messagesByChat.TryGetValue(key, out var list))
+            {
+                list = new List<UnifiedMessage>();
+                _messagesByChat[key] = list;
+            }
+
+            if (!_messageIdsByChat.TryGetValue(key, out var idSet))
+            {
+                idSet = new HashSet<string>(StringComparer.Ordinal);
+                _messageIdsByChat[key] = idSet;
+            }
+
+            if (!string.IsNullOrEmpty(message.MessageId) && !idSet.Add(message.MessageId))
+            {
+                return false;
+            }
+
+            list.Add(message);
+
+            if (!_conversations.TryGetValue(key, out var summary))
+            {
+                summary = new ConversationSummary
+                {
+                    SuppressNotifications = true,
+                    Key = key,
+                    Title = ResolveDisplayTitleLocked(key, message.SenderName),
+                    AvatarUrl = BuildAvatarUrl(key),
+                    IsMuted = key.Type == ConversationType.Group && _muteAllGroupsByDefault
+                };
+                _conversations[key] = summary;
+            }
+
+            if (isLiveMessage || message.Timestamp >= summary.LastMessageTime)
+            {
+                summary.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(message.GetPreviewText());
+                if (message.Timestamp >= summary.LastMessageTime)
+                {
+                    summary.LastMessageTime = message.Timestamp;
+                }
+                else if (isLiveMessage)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    summary.LastMessageTime = now > summary.LastMessageTime ? now : summary.LastMessageTime.AddMilliseconds(1);
+                }
+                summary.LastMessageId = message.MessageId;
+            }
+
+            if (incrementUnread)
+            {
+                summary.UnreadCount++;
+            }
+
+            return true;
+        }
+
+        private string ResolveDisplayTitleLocked(ConversationKey key, string senderFallback = null)
+        {
+            if (key.Type == ConversationType.Group)
+            {
+                if (_groupsById.TryGetValue(key.PeerId, out var group) && !string.IsNullOrEmpty(group.Name))
+                {
+                    return group.Name;
+                }
+                return key.PeerId;
+            }
+
+            if (_contactsById.TryGetValue(key.PeerId, out var contact))
+            {
+                return contact.DisplayName;
+            }
+
+            return !string.IsNullOrEmpty(senderFallback) ? senderFallback : key.PeerId;
+        }
+
+        private static string BuildAvatarUrl(ConversationKey key)
+        {
+            if (string.IsNullOrEmpty(key.PeerId)) return string.Empty;
+            return key.Type == ConversationType.Group
+                ? $"https://p.qlogo.cn/gh/{key.PeerId}/{key.PeerId}/100"
+                : $"https://q1.qlogo.cn/g?b=qq&nk={key.PeerId}&s=100";
+        }
+
+        private async Task MarkRemoteReadSafeAsync(ConversationSummary summary)
+        {
+            var backend = _backend;
+            if (backend == null || !backend.Capabilities.SupportsMarkAsRead) return;
+            try
+            {
+                await backend.MarkAsReadAsync(summary.Key, summary.LastMessageId).ConfigureAwait(false);
+            }
+            catch
+            {
+            }
+        }
+
+        private Task PersistConversationsAsync()
+        {
+            var snapshot = GetConversationsSnapshot();
+            return _repository.SaveConversationsAsync(snapshot);
+        }
+
+        private Task PersistMessagesAsync(ConversationKey key)
+        {
+            var snapshot = GetMessagesSnapshot(key);
+            return _repository.SaveMessagesAsync(key, snapshot);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { DisconnectAsync().GetAwaiter().GetResult(); } catch { }
+        }
+    }
+}

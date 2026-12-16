@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Anna.Core.Abstractions;
+using Anna.Core.Domain;
+using Anna.Core.Mvvm;
+using Anna.Core.State;
+
+namespace Anna.Core.ViewModels
+{
+    public sealed class MainViewModel : ObservableObject, IDisposable
+    {
+        private readonly ChatSessionStore _store;
+        private readonly IUiDispatcher _dispatcher;
+        private readonly INavigationService _navigation;
+
+        private ConnectionState _connectionState;
+        private string _connectionStatusText = "Disconnected";
+        private string _selfDisplayName = "Offline";
+        private int _selectedTabIndex;
+
+        public MainViewModel(
+            ChatSessionStore store,
+            ISettingsStore settings,
+            IUiDispatcher dispatcher = null,
+            INavigationService navigation = null)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+            _dispatcher = dispatcher ?? new InlineUiDispatcher();
+            _navigation = navigation;
+
+            ChatList = new ChatListViewModel(_store, _dispatcher, _navigation);
+            Contacts = new ContactsViewModel(_store, _dispatcher, _navigation);
+            Groups = new GroupsViewModel(_store, _dispatcher, _navigation);
+            Settings = new SettingsViewModel(settings, _dispatcher, _store);
+
+            LogoutCommand = new AsyncRelayCommand(LogoutAsync);
+            RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
+
+            _store.ConnectionStateChanged += OnConnectionStateChanged;
+            SyncHeaderFromStore();
+        }
+
+        public ChatListViewModel ChatList { get; }
+        public ContactsViewModel Contacts { get; }
+        public GroupsViewModel Groups { get; }
+        public SettingsViewModel Settings { get; }
+
+        public ConnectionState ConnectionState
+        {
+            get => _connectionState;
+            private set => SetProperty(ref _connectionState, value);
+        }
+
+        public string ConnectionStatusText
+        {
+            get => _connectionStatusText;
+            private set => SetProperty(ref _connectionStatusText, value);
+        }
+
+        public string SelfDisplayName
+        {
+            get => _selfDisplayName;
+            private set => SetProperty(ref _selfDisplayName, value);
+        }
+
+        public int SelectedTabIndex
+        {
+            get => _selectedTabIndex;
+            set => SetProperty(ref _selectedTabIndex, value);
+        }
+
+        public AsyncRelayCommand LogoutCommand { get; }
+        public AsyncRelayCommand RefreshAllCommand { get; }
+
+        public async Task RefreshAllAsync()
+        {
+            await _store.RefreshDirectoryAsync();
+            await _store.RefreshRecentConversationsAsync();
+        }
+
+        public async Task LogoutAsync()
+        {
+            await _store.DisconnectAsync();
+            _navigation?.NavigateToLogin();
+        }
+
+        private void OnConnectionStateChanged(object sender, ConnectionChangedNotice notice)
+        {
+            _dispatcher.Post(() =>
+            {
+                ConnectionState = notice.State;
+                ConnectionStatusText = string.IsNullOrEmpty(notice.Reason) ? notice.State.ToString() : $"{notice.State}: {notice.Reason}";
+                SyncHeaderFromStore();
+            });
+        }
+
+        private void SyncHeaderFromStore()
+        {
+            ConnectionState = _store.ConnectionState;
+            ConnectionStatusText = !string.IsNullOrWhiteSpace(_store.LastConnectionReason)
+                ? _store.LastConnectionReason
+                : _store.ConnectionState.ToString();
+            var self = _store.SelfProfile;
+            if (self != null)
+            {
+                SelfDisplayName = !string.IsNullOrEmpty(self.Nickname) ? $"{self.Nickname} ({self.UserId})" : self.UserId;
+            }
+        }
+
+        public void Dispose()
+        {
+            _store.ConnectionStateChanged -= OnConnectionStateChanged;
+            ChatList.Dispose();
+            Contacts.Dispose();
+            Groups.Dispose();
+        }
+    }
+
+    public sealed class ContactListEntry
+    {
+        public bool IsHeader { get; set; }
+        public string CategoryName { get; set; } = string.Empty;
+        public int Count { get; set; }
+        public bool IsExpanded { get; set; }
+        public ContactInfo Contact { get; set; }
+    }
+
+    public sealed class ContactsViewModel : ObservableObject, IDisposable
+    {
+        private readonly ChatSessionStore _store;
+        private readonly IUiDispatcher _dispatcher;
+        private readonly INavigationService _navigation;
+        private readonly HashSet<string> _expandedCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private string _searchQuery = string.Empty;
+        private CancellationTokenSource _searchDebounceCts;
+        private bool _hasInitializedExpanded;
+
+        public ContactsViewModel(ChatSessionStore store, IUiDispatcher dispatcher = null, INavigationService navigation = null)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+            _dispatcher = dispatcher ?? new InlineUiDispatcher();
+            _navigation = navigation;
+
+            Contacts = new ObservableCollection<ContactInfo>();
+            Entries = new ObservableCollection<ContactListEntry>();
+            OpenContactCommand = new RelayCommand<ContactInfo>(OpenContact);
+            ToggleCategoryCommand = new RelayCommand<string>(ToggleCategory);
+            _store.DirectoryUpdated += OnDirectoryUpdated;
+            Rebuild();
+        }
+
+        public ObservableCollection<ContactInfo> Contacts { get; }
+        public ObservableCollection<ContactListEntry> Entries { get; }
+
+        public string SearchQuery
+        {
+            get => _searchQuery;
+            set
+            {
+                if (SetProperty(ref _searchQuery, value))
+                {
+                    ScheduleDebouncedRebuild();
+                }
+            }
+        }
+
+        public RelayCommand<ContactInfo> OpenContactCommand { get; }
+        public RelayCommand<string> ToggleCategoryCommand { get; }
+
+        public void ToggleCategory(string categoryName)
+        {
+            if (string.IsNullOrEmpty(categoryName)) return;
+            if (!_expandedCategories.Remove(categoryName))
+            {
+                _expandedCategories.Add(categoryName);
+            }
+            Rebuild();
+        }
+
+        private void OpenContact(ContactInfo contact)
+        {
+            if (contact == null) return;
+            var conv = _store.GetOrCreateConversation(new ConversationKey(ConversationType.Private, contact.UserId), contact.DisplayName);
+            _navigation?.NavigateToChat(conv);
+        }
+
+        private void OnDirectoryUpdated(object sender, EventArgs e) => Rebuild();
+
+        private void ScheduleDebouncedRebuild()
+        {
+            var prev = Interlocked.Exchange(ref _searchDebounceCts, null);
+            if (prev != null)
+            {
+                try { prev.Cancel(); } catch { }
+                prev.Dispose();
+            }
+
+            var cts = new CancellationTokenSource();
+            _searchDebounceCts = cts;
+            RunDebouncedAsync(cts.Token);
+        }
+
+        private async void RunDebouncedAsync(CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(200, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                {
+                    Rebuild();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+            }
+        }
+
+        private void Rebuild()
+        {
+            var all = _store.GetContactsSnapshot();
+            var q = SearchQuery?.Trim();
+            var isSearching = !string.IsNullOrEmpty(q);
+            var filtered = !isSearching
+                ? all
+                : all.Where(c => c.DisplayName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 c.UserId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+
+            var grouped = filtered
+                .GroupBy(c => string.IsNullOrWhiteSpace(c.CategoryName) ? "未分組" : c.CategoryName.Trim(), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => string.Equals(g.Key, "未分組", StringComparison.OrdinalIgnoreCase) ? int.MaxValue : g.Min(c => c.CategoryOrder))
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (!_hasInitializedExpanded && !isSearching && grouped.Count > 0)
+            {
+                _expandedCategories.Add(grouped[0].Key);
+                _hasInitializedExpanded = true;
+            }
+
+            var nextEntries = new List<ContactListEntry>();
+            foreach (var g in grouped)
+            {
+                var expanded = isSearching || _expandedCategories.Contains(g.Key);
+                nextEntries.Add(new ContactListEntry
+                {
+                    IsHeader = true,
+                    CategoryName = g.Key,
+                    Count = g.Count(),
+                    IsExpanded = expanded
+                });
+
+                if (expanded)
+                {
+                    foreach (var c in g)
+                    {
+                        nextEntries.Add(new ContactListEntry
+                        {
+                            IsHeader = false,
+                            CategoryName = g.Key,
+                            Contact = c
+                        });
+                    }
+                }
+            }
+
+            _dispatcher.Post(() =>
+            {
+                Contacts.Clear();
+                foreach (var c in filtered) Contacts.Add(c);
+
+                Entries.Clear();
+                foreach (var entry in nextEntries) Entries.Add(entry);
+            });
+        }
+
+        public void Dispose()
+        {
+            _store.DirectoryUpdated -= OnDirectoryUpdated;
+            var prev = Interlocked.Exchange(ref _searchDebounceCts, null);
+            if (prev != null)
+            {
+                try { prev.Cancel(); } catch { }
+                prev.Dispose();
+            }
+        }
+    }
+
+    public sealed class GroupsViewModel : ObservableObject, IDisposable
+    {
+        private readonly ChatSessionStore _store;
+        private readonly IUiDispatcher _dispatcher;
+        private readonly INavigationService _navigation;
+        private string _searchQuery = string.Empty;
+
+        public GroupsViewModel(ChatSessionStore store, IUiDispatcher dispatcher = null, INavigationService navigation = null)
+        {
+            _store = store ?? throw new ArgumentNullException(nameof(store));
+            _dispatcher = dispatcher ?? new InlineUiDispatcher();
+            _navigation = navigation;
+
+            Groups = new ObservableCollection<GroupInfo>();
+            OpenGroupCommand = new RelayCommand<GroupInfo>(OpenGroup);
+            _store.DirectoryUpdated += OnDirectoryUpdated;
+            Rebuild();
+        }
+
+        public ObservableCollection<GroupInfo> Groups { get; }
+
+        public string SearchQuery
+        {
+            get => _searchQuery;
+            set
+            {
+                if (SetProperty(ref _searchQuery, value)) Rebuild();
+            }
+        }
+
+        public RelayCommand<GroupInfo> OpenGroupCommand { get; }
+
+        private void OpenGroup(GroupInfo group)
+        {
+            if (group == null) return;
+            var conv = _store.GetOrCreateConversation(new ConversationKey(ConversationType.Group, group.GroupId), group.Name);
+            _navigation?.NavigateToChat(conv);
+        }
+
+        private void OnDirectoryUpdated(object sender, EventArgs e) => Rebuild();
+
+        private void Rebuild()
+        {
+            var all = _store.GetGroupsSnapshot();
+            var q = SearchQuery?.Trim();
+            var filtered = string.IsNullOrEmpty(q)
+                ? all
+                : all.Where(g => g.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 g.GroupId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+
+            _dispatcher.Post(() =>
+            {
+                Groups.Clear();
+                foreach (var g in filtered) Groups.Add(g);
+            });
+        }
+
+        public void Dispose() => _store.DirectoryUpdated -= OnDirectoryUpdated;
+    }
+
+    public sealed class SettingsViewModel : ObservableObject
+    {
+        private readonly ISettingsStore _settings;
+        private readonly IUiDispatcher _dispatcher;
+        private readonly ChatSessionStore _store;
+        private AppPreferences _preferences = new AppPreferences();
+
+        public SettingsViewModel(ISettingsStore settings, IUiDispatcher dispatcher = null, ChatSessionStore store = null)
+        {
+            _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            _dispatcher = dispatcher ?? new InlineUiDispatcher();
+            _store = store;
+            SaveCommand = new AsyncRelayCommand(SaveAsync);
+        }
+
+        public bool AutoLogin
+        {
+            get => _preferences.AutoLogin;
+            set { _preferences.AutoLogin = value; OnPropertyChanged(); }
+        }
+
+        public bool LowBandwidthMode
+        {
+            get => _preferences.LowBandwidthMode;
+            set { _preferences.LowBandwidthMode = value; OnPropertyChanged(); }
+        }
+
+        public bool EnterToSend
+        {
+            get => _preferences.EnterToSend;
+            set { _preferences.EnterToSend = value; OnPropertyChanged(); }
+        }
+
+        public bool EnableNotifications
+        {
+            get => _preferences.EnableNotifications;
+            set { _preferences.EnableNotifications = value; OnPropertyChanged(); }
+        }
+
+        public bool MuteAllGroupsByDefault
+        {
+            get => _preferences.MuteAllGroupsByDefault;
+            set { _preferences.MuteAllGroupsByDefault = value; OnPropertyChanged(); }
+        }
+
+        public bool KeepBackgroundConnection
+        {
+            get => _preferences.KeepBackgroundConnection;
+            set { _preferences.KeepBackgroundConnection = value; OnPropertyChanged(); }
+        }
+
+        public int FontScalePercent
+        {
+            get => _preferences.FontScalePercent;
+            set { _preferences.FontScalePercent = value; OnPropertyChanged(); }
+        }
+
+        public string MediaTranscodeProxyUrl
+        {
+            get => _preferences.MediaTranscodeProxyUrl;
+            set { _preferences.MediaTranscodeProxyUrl = (value ?? string.Empty).Trim().TrimEnd('/'); OnPropertyChanged(); }
+        }
+
+        public AsyncRelayCommand SaveCommand { get; }
+
+        public async Task LoadAsync()
+        {
+            var prefs = await _settings.GetPreferencesAsync();
+            _dispatcher.Post(() =>
+            {
+                _preferences = prefs;
+                OnPropertyChanged(nameof(AutoLogin));
+                OnPropertyChanged(nameof(LowBandwidthMode));
+                OnPropertyChanged(nameof(EnterToSend));
+                OnPropertyChanged(nameof(EnableNotifications));
+                OnPropertyChanged(nameof(MuteAllGroupsByDefault));
+                OnPropertyChanged(nameof(KeepBackgroundConnection));
+                OnPropertyChanged(nameof(FontScalePercent));
+                OnPropertyChanged(nameof(MediaTranscodeProxyUrl));
+                _store?.ApplyPreferences(_preferences);
+            });
+        }
+
+        public Task SaveAsync()
+        {
+            _store?.ApplyPreferences(_preferences);
+            return _settings.SavePreferencesAsync(_preferences);
+        }
+    }
+}

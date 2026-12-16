@@ -1,0 +1,268 @@
+using System;
+using System.Collections.Specialized;
+using Windows.UI.Core;
+using Windows.UI.Input;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Navigation;
+using Anna.Core.Domain;
+using Anna.Core.ViewModels;
+using Anna.UWP.Services;
+
+namespace Anna.UWP.Views
+{
+    public sealed partial class MainShellPage : Page
+    {
+        private MainViewModel _vm;
+        private ScrollViewer _chatScrollViewer;
+        private bool _isChatListAtTop = true;
+        private bool _isPinningChatListTop;
+
+        public MainShellPage()
+        {
+            InitializeComponent();
+        }
+
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
+            if (_vm == null)
+            {
+                _vm = UwpAppServices.Current.CreateMainViewModel();
+                _vm.ChatList.Conversations.CollectionChanged += OnConversationsCollectionChanged;
+                DataContext = _vm;
+            }
+            UwpAppServices.Current.BackgroundController.StatusChanged -= OnBackgroundStatusChanged;
+            UwpAppServices.Current.BackgroundController.StatusChanged += OnBackgroundStatusChanged;
+            await _vm.Settings.LoadAsync();
+            UpdateBackgroundStatusText();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            SystemNavigationManager.GetForCurrentView().BackRequested -= OnBackRequested;
+            UwpAppServices.Current.BackgroundController.StatusChanged -= OnBackgroundStatusChanged;
+        }
+
+        private void OnBackgroundStatusChanged(object sender, EventArgs e)
+        {
+            UwpAppServices.Current.Dispatcher.Post(UpdateBackgroundStatusText);
+        }
+
+        private void UpdateBackgroundStatusText()
+        {
+            if (BackgroundModeStatusText != null)
+            {
+                BackgroundModeStatusText.Text = UwpAppServices.Current.BackgroundController.StatusText;
+            }
+        }
+
+        private void OnBackRequested(object sender, BackRequestedEventArgs e)
+        {
+            if (TryCloseOverlays())
+            {
+                e.Handled = true;
+            }
+        }
+
+        public bool TryCloseOverlays()
+        {
+            if (SettingsOverlay.Visibility == Visibility.Visible)
+            {
+                SettingsOverlay.Visibility = Visibility.Collapsed;
+                if (_vm != null)
+                {
+                    var _ = _vm.Settings.SaveAsync();
+                }
+                return true;
+            }
+            if (InlineRoomView.Visibility == Visibility.Visible && InlineRoomView.TryCloseOverlays())
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private void SettingsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateBackgroundStatusText();
+            SettingsOverlay.Visibility = SettingsOverlay.Visibility == Visibility.Visible
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        private async void CloseSettings_Click(object sender, RoutedEventArgs e)
+        {
+            SettingsOverlay.Visibility = Visibility.Collapsed;
+            if (_vm != null)
+            {
+                await _vm.Settings.SaveAsync();
+            }
+        }
+
+        private void ChatItem_Holding(object sender, HoldingRoutedEventArgs e)
+        {
+            if (e.HoldingState != HoldingState.Started) return;
+            var element = sender as FrameworkElement;
+            var conv = element?.DataContext as ConversationSummary;
+            if (element != null && conv != null && _vm != null)
+            {
+                e.Handled = true;
+                ShowChatContextMenu(element, conv);
+            }
+        }
+
+        private void ChatItem_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            var element = sender as FrameworkElement;
+            var conv = element?.DataContext as ConversationSummary;
+            if (element != null && conv != null && _vm != null)
+            {
+                e.Handled = true;
+                ShowChatContextMenu(element, conv);
+            }
+        }
+
+        private void ShowChatContextMenu(FrameworkElement target, ConversationSummary conv)
+        {
+            var flyout = new MenuFlyout();
+            var muteItem = new MenuFlyoutItem
+            {
+                Text = conv.IsMuted ? "取消靜音通知 (Unmute)" : "靜音通知 (Mute)"
+            };
+            muteItem.Click += (_, __) => _vm?.ChatList.ToggleMuteCommand.Execute(conv);
+
+            var pinItem = new MenuFlyoutItem
+            {
+                Text = conv.IsPinned ? "取消置頂 (Unpin)" : "置頂會話 (Pin)"
+            };
+            pinItem.Click += (_, __) => _vm?.ChatList.TogglePinCommand.Execute(conv);
+
+            flyout.Items.Add(muteItem);
+            flyout.Items.Add(pinItem);
+            flyout.ShowAt(target);
+        }
+
+        private void GoToFriends_Click(object sender, RoutedEventArgs e)
+        {
+            if (_vm != null)
+            {
+                _vm.SelectedTabIndex = 1;
+            }
+        }
+
+        public bool TryOpenInPlace(ConversationSummary conversation)
+        {
+            if (conversation == null) return false;
+            if (DetailPane.Visibility != Visibility.Visible) return false;
+
+            EmptyDetailText.Visibility = Visibility.Collapsed;
+            InlineRoomView.Visibility = Visibility.Visible;
+            var roomVm = UwpAppServices.Current.CreateChatRoomViewModel();
+            var _ = InlineRoomView.LoadConversationAsync(roomVm, conversation.Key, conversation.Title);
+            return true;
+        }
+
+        private void ChatListView_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (_chatScrollViewer == null)
+            {
+                _chatScrollViewer = FindDescendant<ScrollViewer>(ChatListView);
+                if (_chatScrollViewer != null)
+                {
+                    _chatScrollViewer.ViewChanged += OnChatScrollViewerViewChanged;
+                    _isChatListAtTop = _chatScrollViewer.VerticalOffset <= 8.0;
+                }
+            }
+        }
+
+        private void OnChatScrollViewerViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+        {
+            if (_chatScrollViewer == null || _isPinningChatListTop) return;
+            _isChatListAtTop = _chatScrollViewer.VerticalOffset <= 8.0;
+        }
+
+        private void OnConversationsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (!_isChatListAtTop || _chatScrollViewer == null) return;
+            if (e.Action != NotifyCollectionChangedAction.Move &&
+                e.Action != NotifyCollectionChangedAction.Add &&
+                e.Action != NotifyCollectionChangedAction.Reset)
+            {
+                return;
+            }
+
+            if (e.Action != NotifyCollectionChangedAction.Reset && e.NewStartingIndex != 0 && e.OldStartingIndex != 0)
+            {
+                return;
+            }
+
+            _isPinningChatListTop = true;
+            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                try
+                {
+                    if (_isChatListAtTop && _chatScrollViewer != null)
+                    {
+                        ChatListView.UpdateLayout();
+                        _chatScrollViewer.ChangeView(null, 0.0, null, true);
+                    }
+                }
+                finally
+                {
+                    _isPinningChatListTop = false;
+                }
+            });
+        }
+
+        private static T FindDescendant<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root == null) return null;
+            var count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is T typed) return typed;
+                var nested = FindDescendant<T>(child);
+                if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        private void ChatList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var conv = e.ClickedItem as ConversationSummary;
+            if (conv != null && _vm != null)
+            {
+                _vm.ChatList.OpenConversationCommand.Execute(conv);
+            }
+        }
+
+        private void ContactList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var entry = e.ClickedItem as ContactListEntry;
+            if (entry == null || _vm == null) return;
+            if (entry.IsHeader)
+            {
+                _vm.Contacts.ToggleCategoryCommand.Execute(entry.CategoryName);
+            }
+            else if (entry.Contact != null)
+            {
+                _vm.Contacts.OpenContactCommand.Execute(entry.Contact);
+            }
+        }
+
+        private void GroupList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var group = e.ClickedItem as GroupInfo;
+            if (group != null && _vm != null)
+            {
+                _vm.Groups.OpenGroupCommand.Execute(group);
+            }
+        }
+    }
+}
