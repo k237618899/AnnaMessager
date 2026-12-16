@@ -115,16 +115,36 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Ellipse
+            <Grid
                 Grid.Column="0"
-                Width="10"
-                Height="10"
-                Margin="0,0,8,0"
+                Width="36"
+                Height="36"
+                Margin="0,0,10,0"
                 VerticalAlignment="Center"
-                Fill="{Binding ConnectionState, Converter={StaticResource ConnStateBrush}}" />
-            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                Tapped="SelfProfile_Tapped">
+                <Border
+                    Width="36"
+                    Height="36"
+                    Background="#5A4289"
+                    CornerRadius="18">
+                    <Ellipse Width="36" Height="36">
+                        <Ellipse.Fill>
+                            <ImageBrush ImageSource="{Binding SelfAvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                        </Ellipse.Fill>
+                    </Ellipse>
+                </Border>
+                <Ellipse
+                    Width="11"
+                    Height="11"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Fill="{Binding ConnectionState, Converter={StaticResource ConnStateBrush}}"
+                    Stroke="White"
+                    StrokeThickness="1.5" />
+            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Tapped="SelfProfile_Tapped">
                 <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="White" Text="{Binding SelfDisplayName}" TextTrimming="CharacterEllipsis" />
-                <TextBlock FontSize="11" Foreground="#E5DCFF" Text="{Binding ConnectionStatusText}" TextTrimming="CharacterEllipsis" />
+                <TextBlock FontSize="11" Foreground="#E5DCFF" Text="{Binding SelfHeaderSubtitle}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <Button
                 x:Name="SyncBtn"
@@ -406,6 +426,53 @@
             </Grid>
             <ScrollViewer Grid.Row="1">
                 <StackPanel MaxWidth="420" Padding="16">
+                    <Border
+                        Margin="0,0,0,14"
+                        Padding="12"
+                        Background="#F2EFF9"
+                        CornerRadius="8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border
+                                Grid.Column="0"
+                                Width="56"
+                                Height="56"
+                                Margin="0,0,12,0"
+                                VerticalAlignment="Top"
+                                Background="#D9D0EE"
+                                CornerRadius="28">
+                                <Ellipse Width="56" Height="56">
+                                    <Ellipse.Fill>
+                                        <ImageBrush ImageSource="{Binding SelfAvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="#222233" Text="{Binding SelfDisplayName}" TextWrapping="Wrap" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="11"
+                                    Foreground="#666677"
+                                    Text="{Binding SelfMetaSummary}"
+                                    Visibility="{Binding SelfMetaSummary, Converter={StaticResource NullOrEmptyToVis}}" />
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    FontSize="12"
+                                    Foreground="#444455"
+                                    Text="{Binding SelfSignature}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{Binding HasSelfSignature, Converter={StaticResource BoolToVis}}" />
+                                <TextBlock
+                                    Margin="0,4,0,0"
+                                    FontSize="11"
+                                    Foreground="#765CA8"
+                                    Text="{Binding ConnectionStatusText}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <ToggleSwitch Header="Auto Login" IsOn="{Binding Settings.AutoLogin, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="Low Bandwidth Mode (Mobile)" IsOn="{Binding Settings.LowBandwidthMode, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="Enter To Send" IsOn="{Binding Settings.EnterToSend, Mode=TwoWay}" />

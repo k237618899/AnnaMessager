@@ -20,6 +20,10 @@ namespace Anna.Core.ViewModels
         private ConnectionState _connectionState;
         private string _connectionStatusText = "Disconnected";
         private string _selfDisplayName = "Offline";
+        private string _selfAvatarUrl = string.Empty;
+        private string _selfSignature = string.Empty;
+        private string _selfMetaSummary = string.Empty;
+        private string _selfHeaderSubtitle = "Disconnected";
         private int _selectedTabIndex;
 
         public MainViewModel(
@@ -41,6 +45,7 @@ namespace Anna.Core.ViewModels
             RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
 
             _store.ConnectionStateChanged += OnConnectionStateChanged;
+            _store.SelfProfileUpdated += OnSelfProfileUpdated;
             SyncHeaderFromStore();
         }
 
@@ -67,6 +72,38 @@ namespace Anna.Core.ViewModels
             private set => SetProperty(ref _selfDisplayName, value);
         }
 
+        public string SelfAvatarUrl
+        {
+            get => _selfAvatarUrl;
+            private set => SetProperty(ref _selfAvatarUrl, value);
+        }
+
+        public string SelfSignature
+        {
+            get => _selfSignature;
+            private set
+            {
+                if (SetProperty(ref _selfSignature, value))
+                {
+                    OnPropertyChanged(nameof(HasSelfSignature));
+                }
+            }
+        }
+
+        public bool HasSelfSignature => !string.IsNullOrWhiteSpace(_selfSignature);
+
+        public string SelfMetaSummary
+        {
+            get => _selfMetaSummary;
+            private set => SetProperty(ref _selfMetaSummary, value);
+        }
+
+        public string SelfHeaderSubtitle
+        {
+            get => _selfHeaderSubtitle;
+            private set => SetProperty(ref _selfHeaderSubtitle, value);
+        }
+
         public int SelectedTabIndex
         {
             get => _selectedTabIndex;
@@ -78,6 +115,7 @@ namespace Anna.Core.ViewModels
 
         public async Task RefreshAllAsync()
         {
+            try { await _store.RefreshSelfProfileAsync(); } catch { }
             await _store.RefreshDirectoryAsync();
             await _store.RefreshRecentConversationsAsync();
         }
@@ -86,6 +124,11 @@ namespace Anna.Core.ViewModels
         {
             await _store.DisconnectAsync();
             _navigation?.NavigateToLogin();
+        }
+
+        private void OnSelfProfileUpdated(object sender, EventArgs e)
+        {
+            _dispatcher.Post(SyncHeaderFromStore);
         }
 
         private void OnConnectionStateChanged(object sender, ConnectionChangedNotice notice)
@@ -108,12 +151,36 @@ namespace Anna.Core.ViewModels
             if (self != null)
             {
                 SelfDisplayName = !string.IsNullOrEmpty(self.Nickname) ? $"{self.Nickname} ({self.UserId})" : self.UserId;
+                SelfAvatarUrl = self.AvatarUrl ?? string.Empty;
+                SelfSignature = self.Signature ?? string.Empty;
+
+                var metaParts = new List<string>();
+                if (!string.IsNullOrEmpty(self.UserId)) metaParts.Add("QQ: " + self.UserId);
+                if (!string.IsNullOrEmpty(self.Qid)) metaParts.Add("QID: " + self.Qid);
+                if (self.Level > 0) metaParts.Add("Lv." + self.Level);
+                SelfMetaSummary = string.Join(" · ", metaParts);
+
+                if (!string.IsNullOrWhiteSpace(self.Signature))
+                {
+                    SelfHeaderSubtitle = _store.ConnectionState == ConnectionState.Connected
+                        ? self.Signature
+                        : $"{ConnectionStatusText} · {self.Signature}";
+                }
+                else
+                {
+                    SelfHeaderSubtitle = ConnectionStatusText;
+                }
+            }
+            else
+            {
+                SelfHeaderSubtitle = ConnectionStatusText;
             }
         }
 
         public void Dispose()
         {
             _store.ConnectionStateChanged -= OnConnectionStateChanged;
+            _store.SelfProfileUpdated -= OnSelfProfileUpdated;
             ChatList.Dispose();
             Contacts.Dispose();
             Groups.Dispose();

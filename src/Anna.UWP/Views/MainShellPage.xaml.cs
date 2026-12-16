@@ -87,6 +87,12 @@ namespace Anna.UWP.Views
             return false;
         }
 
+        private void SelfProfile_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            UpdateBackgroundStatusText();
+            SettingsOverlay.Visibility = Visibility.Visible;
+        }
+
         private void SettingsBtn_Click(object sender, RoutedEventArgs e)
         {
             UpdateBackgroundStatusText();

@@ -55,6 +55,10 @@ namespace Anna.Core.Domain
         public string UserId { get; set; } = string.Empty;
         public string Nickname { get; set; } = string.Empty;
         public string AvatarUrl { get; set; } = string.Empty;
+        public string Signature { get; set; } = string.Empty;
+        public string Qid { get; set; } = string.Empty;
+        public int Level { get; set; }
+        public string Gender { get; set; } = string.Empty;
     }
 
     public sealed class ConversationSummary : ObservableObject

@@ -92,12 +92,77 @@ namespace Anna.Core.Backends.OneBot11
                 _selfUserId = parsedId;
             }
 
-            CurrentUser = new SelfProfile
+            var profile = new SelfProfile
             {
                 UserId = userId,
                 Nickname = nickname,
                 AvatarUrl = !string.IsNullOrEmpty(userId) ? $"https://q1.qlogo.cn/g?b=qq&nk={userId}&s=640" : string.Empty
             };
+
+            if (parsedId > 0)
+            {
+                try
+                {
+                    var strangerResp = await TryInvokeAsync(
+                        "get_stranger_info",
+                        new JObject
+                        {
+                            ["user_id"] = parsedId,
+                            ["no_cache"] = false
+                        },
+                        cancellationToken).ConfigureAwait(false);
+                    var info = strangerResp?["data"] as JObject;
+                    if (strangerResp != null && IsOk(strangerResp) && info != null)
+                    {
+                        var detailedNick = info["nickname"]?.ToString() ?? info["nick"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(detailedNick))
+                        {
+                            profile.Nickname = detailedNick;
+                        }
+
+                        var sign = info["long_nick"]?.ToString()
+                            ?? info["longNick"]?.ToString()
+                            ?? info["sign"]?.ToString()
+                            ?? info["signature"]?.ToString()
+                            ?? info["personal_sign"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(sign))
+                        {
+                            profile.Signature = sign.Trim();
+                        }
+
+                        var qid = info["qid"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(qid))
+                        {
+                            profile.Qid = qid.Trim();
+                        }
+
+                        var lvl = info["qqLevel"]?.Value<int?>() ?? info["level"]?.Value<int?>();
+                        if (lvl.HasValue && lvl.Value > 0)
+                        {
+                            profile.Level = lvl.Value;
+                        }
+
+                        var sex = info["sex"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(sex))
+                        {
+                            profile.Gender = sex;
+                        }
+
+                        var customAvatar = info["avatar"]?.ToString() ?? info["avatar_url"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(customAvatar) &&
+                            (customAvatar.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                             customAvatar.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            profile.AvatarUrl = customAvatar;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            CurrentUser = profile;
             return CurrentUser;
         }
 

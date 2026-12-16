@@ -88,12 +88,54 @@ namespace Anna.Core.Backends.Milky
                 _selfUserId = parsedId;
             }
 
-            CurrentUser = new SelfProfile
+            var profile = new SelfProfile
             {
                 UserId = uin,
                 Nickname = nickname,
                 AvatarUrl = !string.IsNullOrEmpty(uin) ? $"https://q1.qlogo.cn/g?b=qq&nk={uin}&s=640" : string.Empty
             };
+
+            if (parsedId > 0)
+            {
+                try
+                {
+                    var detail = await CallApiAsync("get_user_profile", new JObject { ["user_id"] = parsedId }, cancellationToken).ConfigureAwait(false);
+                    if (detail != null)
+                    {
+                        var detailedNick = detail["nickname"]?.ToString() ?? detail["nick"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(detailedNick))
+                        {
+                            profile.Nickname = detailedNick;
+                        }
+
+                        var bio = detail["bio"]?.ToString()
+                            ?? detail["signature"]?.ToString()
+                            ?? detail["long_nick"]?.ToString()
+                            ?? detail["sign"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(bio))
+                        {
+                            profile.Signature = bio.Trim();
+                        }
+
+                        var qid = detail["qid"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(qid))
+                        {
+                            profile.Qid = qid.Trim();
+                        }
+
+                        var lvl = detail["level"]?.Value<int?>();
+                        if (lvl.HasValue && lvl.Value > 0)
+                        {
+                            profile.Level = lvl.Value;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            CurrentUser = profile;
             return CurrentUser;
         }
 

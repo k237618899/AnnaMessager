@@ -153,5 +153,56 @@ namespace Anna.Core.Tests
             Assert.Equal("555666", recalled!.MessageId);
             Assert.Equal(ConversationType.Group, recalled.Conversation.Type);
         }
+
+        [Fact]
+        public async Task GetSelfProfileAsync_Fetches_Signature_Level_And_Qid_Via_StrangerInfo()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var echo = req["echo"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "get_login_info")
+                {
+                    return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"user_id\":10001,\"nickname\":\"OldNick\"}}}}";
+                }
+                if (action == "get_stranger_info")
+                {
+                    return new JObject
+                    {
+                        ["status"] = "ok",
+                        ["retcode"] = 0,
+                        ["echo"] = echo,
+                        ["data"] = new JObject
+                        {
+                            ["user_id"] = 10001,
+                            ["nickname"] = "AnnaNext",
+                            ["long_nick"] = "Hello Windows 10 Mobile",
+                            ["qid"] = "anna_dev",
+                            ["qqLevel"] = 42,
+                            ["sex"] = "female"
+                        }
+                    }.ToString();
+                }
+                return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[]}}";
+            };
+
+            using var store = new Anna.Core.State.ChatSessionStore(new Anna.Core.Backends.Common.ChatBackendFactory(wsFactory, new FakeHttpTransport()));
+            await store.ConnectAndSyncAsync(new ServerProfile
+            {
+                Protocol = BackendProtocol.OneBot11,
+                ServerUrl = "ws://127.0.0.1:3001",
+                HeartbeatTimeoutSeconds = 0
+            });
+
+            using var mainVm = new Anna.Core.ViewModels.MainViewModel(store, new Anna.Core.State.InMemorySettingsStore());
+            Assert.Equal("AnnaNext (10001)", mainVm.SelfDisplayName);
+            Assert.Equal("https://q1.qlogo.cn/g?b=qq&nk=10001&s=640", mainVm.SelfAvatarUrl);
+            Assert.Equal("Hello Windows 10 Mobile", mainVm.SelfSignature);
+            Assert.True(mainVm.HasSelfSignature);
+            Assert.Equal("Hello Windows 10 Mobile", mainVm.SelfHeaderSubtitle);
+            Assert.Equal("QQ: 10001 · QID: anna_dev · Lv.42", mainVm.SelfMetaSummary);
+        }
     }
 }

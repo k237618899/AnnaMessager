@@ -18,6 +18,7 @@ namespace Anna.Android
     public sealed class MainActivity : Activity, INavigationService
     {
         private MainViewModel _vm = null!;
+        private ImageView _headerAvatar = null!;
         private TextView _headerTitle = null!;
         private TextView _headerStatus = null!;
         private readonly Button[] _tabButtons = new Button[4];
@@ -61,8 +62,17 @@ namespace Anna.Android
 
             // Compact Header
             var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            header.SetGravity(GravityFlags.CenterVertical);
             header.SetBackgroundColor(Color.ParseColor("#765CA8"));
             header.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
+
+            _headerAvatar = new ImageView(this)
+            {
+                LayoutParameters = new LinearLayout.LayoutParams(Dp(28), Dp(28))
+            };
+            ((LinearLayout.LayoutParams)_headerAvatar.LayoutParameters).SetMargins(0, 0, Dp(6), 0);
+            _headerAvatar.Visibility = ViewStates.Gone;
+            header.AddView(_headerAvatar);
 
             var titleCol = new LinearLayout(this)
             {
@@ -72,12 +82,13 @@ namespace Anna.Android
             _headerTitle = new TextView(this) { Text = _vm.SelfDisplayName, TextSize = 14f };
             _headerTitle.SetTextColor(Color.White);
             _headerTitle.SetSingleLine(true);
-            _headerStatus = new TextView(this) { Text = _vm.ConnectionStatusText, TextSize = 11f };
+            _headerStatus = new TextView(this) { Text = _vm.SelfHeaderSubtitle, TextSize = 11f };
             _headerStatus.SetTextColor(Color.ParseColor("#E5DCFF"));
             _headerStatus.SetSingleLine(true);
             titleCol.AddView(_headerTitle);
             titleCol.AddView(_headerStatus);
             header.AddView(titleCol);
+            RefreshSelfAvatar();
 
             var syncBtn = MakeHeaderButton("Sync", async () => await _vm.RefreshAllAsync());
             var exitBtn = MakeHeaderButton("Exit", async () => await _vm.LogoutAsync());
@@ -363,6 +374,7 @@ namespace Anna.Android
                 _enterSendCb.Checked = _vm.Settings.EnterToSend;
                 _notifyCb.Checked = _vm.Settings.EnableNotifications;
                 _muteGroupsCb.Checked = _vm.Settings.MuteAllGroupsByDefault;
+                RefreshSelfAvatar();
             }
             finally
             {
@@ -375,8 +387,22 @@ namespace Anna.Android
             RunOnUiThread(() =>
             {
                 _headerTitle.Text = _vm.SelfDisplayName;
-                _headerStatus.Text = _vm.ConnectionStatusText;
+                _headerStatus.Text = _vm.SelfHeaderSubtitle;
+                RefreshSelfAvatar();
             });
+        }
+
+        private void RefreshSelfAvatar()
+        {
+            if (_headerAvatar == null) return;
+            if (!_vm.Settings.LowBandwidthMode && !string.IsNullOrEmpty(_vm.SelfAvatarUrl))
+            {
+                AndroidAppServices.Current.ImageLoader.LoadInto(_headerAvatar, _vm.SelfAvatarUrl, 64);
+            }
+            else
+            {
+                _headerAvatar.Visibility = ViewStates.Gone;
+            }
         }
 
         private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)

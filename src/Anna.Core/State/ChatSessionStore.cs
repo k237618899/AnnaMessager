@@ -71,6 +71,7 @@ namespace Anna.Core.State
         public event EventHandler DirectoryUpdated;
         public event EventHandler CapabilitiesChanged;
         public event EventHandler<AppPreferences> PreferencesApplied;
+        public event EventHandler SelfProfileUpdated;
 
         public void ApplyPreferences(AppPreferences preferences)
         {
@@ -101,6 +102,18 @@ namespace Anna.Core.State
             }
 
             PreferencesApplied?.Invoke(this, preferences);
+        }
+
+        public async Task RefreshSelfProfileAsync(CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var backend = _backend;
+            if (backend == null) return;
+            var updated = await backend.GetSelfProfileAsync(cancellationToken).ConfigureAwait(false);
+            if (updated != null)
+            {
+                SelfProfile = updated;
+                SelfProfileUpdated?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         public async Task EnsureConnectedAfterResumeAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -146,6 +159,7 @@ namespace Anna.Core.State
 
             await backend.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
             SelfProfile = await backend.GetSelfProfileAsync(cancellationToken).ConfigureAwait(false);
+            SelfProfileUpdated?.Invoke(this, EventArgs.Empty);
 
             await RefreshDirectoryAsync(cancellationToken).ConfigureAwait(false);
             await RefreshRecentConversationsAsync(cancellationToken).ConfigureAwait(false);
