@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.Graphics;
 using Android.OS;
+using Android.Text;
+using Android.Util;
 using Android.Views;
 using Android.Widget;
 using Anna.Android.Services;
@@ -14,7 +17,7 @@ using Anna.Core.ViewModels;
 
 namespace Anna.Android
 {
-    [Activity(Label = "AnnaNext")]
+    [Activity(Label = "AnnaNext", ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class MainActivity : Activity, INavigationService
     {
         private MainViewModel _vm = null!;
@@ -25,7 +28,7 @@ namespace Anna.Android
         private EditText _searchBox = null!;
         private ListView _listView = null!;
         private LinearLayout _noRecentsPane = null!;
-        private LinearLayout _settingsPane = null!;
+        private ScrollView _settingsPane = null!;
         private CheckBox _autoLoginCb = null!;
         private CheckBox _lowBwCb = null!;
         private CheckBox _enterSendCb = null!;
@@ -64,11 +67,11 @@ namespace Anna.Android
             var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             header.SetGravity(GravityFlags.CenterVertical);
             header.SetBackgroundColor(Color.ParseColor("#765CA8"));
-            header.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
+            header.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
 
             _headerAvatar = new ImageView(this)
             {
-                LayoutParameters = new LinearLayout.LayoutParams(Dp(28), Dp(28))
+                LayoutParameters = new LinearLayout.LayoutParams(Dp(26), Dp(26))
             };
             ((LinearLayout.LayoutParams)_headerAvatar.LayoutParameters).SetMargins(0, 0, Dp(6), 0);
             _headerAvatar.Visibility = ViewStates.Gone;
@@ -79,12 +82,16 @@ namespace Anna.Android
                 Orientation = Orientation.Vertical,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
-            _headerTitle = new TextView(this) { Text = _vm.SelfDisplayName, TextSize = 14f };
+            _headerTitle = new TextView(this) { Text = _vm.SelfDisplayName };
+            _headerTitle.SetTextSize(ComplexUnitType.Dip, 12.5f);
             _headerTitle.SetTextColor(Color.White);
             _headerTitle.SetSingleLine(true);
-            _headerStatus = new TextView(this) { Text = _vm.SelfHeaderSubtitle, TextSize = 11f };
+            _headerTitle.Ellipsize = TextUtils.TruncateAt.End;
+            _headerStatus = new TextView(this) { Text = _vm.SelfHeaderSubtitle };
+            _headerStatus.SetTextSize(ComplexUnitType.Dip, 10f);
             _headerStatus.SetTextColor(Color.ParseColor("#E5DCFF"));
             _headerStatus.SetSingleLine(true);
+            _headerStatus.Ellipsize = TextUtils.TruncateAt.End;
             titleCol.AddView(_headerTitle);
             titleCol.AddView(_headerStatus);
             header.AddView(titleCol);
@@ -105,10 +112,15 @@ namespace Anna.Android
                 var btn = new Button(this)
                 {
                     Text = tabLabels[i],
-                    TextSize = 11f,
                     Focusable = true,
-                    LayoutParameters = new LinearLayout.LayoutParams(0, Dp(34), 1f)
+                    LayoutParameters = new LinearLayout.LayoutParams(0, Dp(28), 1f)
                 };
+                btn.SetTextSize(ComplexUnitType.Dip, 11f);
+                btn.SetAllCaps(false);
+                btn.SetMinWidth(0);
+                btn.SetMinimumWidth(0);
+                btn.SetMinHeight(0);
+                btn.SetMinimumHeight(0);
                 btn.SetPadding(2, 2, 2, 2);
                 btn.SetTextColor(Color.White);
                 btn.SetBackgroundResource(Resource.Drawable.dpad_tab_bg);
@@ -122,10 +134,10 @@ namespace Anna.Android
             _searchBox = new EditText(this)
             {
                 Hint = "Filter...",
-                TextSize = 13f,
                 Focusable = true,
                 FocusableInTouchMode = true
             };
+            _searchBox.SetTextSize(ComplexUnitType.Dip, 12f);
             _searchBox.SetSingleLine(true);
             _searchBox.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             _searchBox.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
@@ -155,15 +167,20 @@ namespace Anna.Android
                 Visibility = ViewStates.Gone
             };
             _noRecentsPane.SetGravity(GravityFlags.Center);
-            _noRecentsPane.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
+            _noRecentsPane.SetPadding(Dp(12), Dp(10), Dp(12), Dp(10));
             var hintTv = new TextView(this)
             {
-                Text = "No recent chats synced from server.\nStart a chat from Friends or Groups.",
-                TextSize = 12f,
+                Text = "No recent chats synced from server.\nPress 2 (Friends) or 3 (Groups) to start.",
                 Gravity = GravityFlags.Center
             };
+            hintTv.SetTextSize(ComplexUnitType.Dip, 11.5f);
             hintTv.SetTextColor(Color.ParseColor("#666677"));
-            var goFriendsBtn = new Button(this) { Text = "Go to Friends", TextSize = 12f, Focusable = true };
+            var goFriendsBtn = new Button(this) { Text = "Go to Friends (2)", Focusable = true };
+            goFriendsBtn.SetTextSize(ComplexUnitType.Dip, 11.5f);
+            goFriendsBtn.SetAllCaps(false);
+            goFriendsBtn.SetMinHeight(0);
+            goFriendsBtn.SetMinimumHeight(0);
+            goFriendsBtn.SetPadding(Dp(10), Dp(6), Dp(10), Dp(6));
             goFriendsBtn.SetTextColor(Color.White);
             goFriendsBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             goFriendsBtn.Click += (_, __) => SwitchTab(1);
@@ -171,35 +188,47 @@ namespace Anna.Android
             _noRecentsPane.AddView(goFriendsBtn);
             root.AddView(_noRecentsPane);
 
-            // Settings Pane
-            _settingsPane = new LinearLayout(this)
+            // Scrollable Settings Pane
+            _settingsPane = new ScrollView(this)
             {
-                Orientation = Orientation.Vertical,
                 Visibility = ViewStates.Gone,
                 LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
             };
-            _settingsPane.SetPadding(Dp(10), Dp(10), Dp(10), Dp(10));
+            var settingsInner = new LinearLayout(this)
+            {
+                Orientation = Orientation.Vertical
+            };
+            settingsInner.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
 
             _autoLoginCb = MakeCheckBox("Auto Login", v => _vm.Settings.AutoLogin = v);
             _lowBwCb = MakeCheckBox("Low Bandwidth (Skip Images)", v => _vm.Settings.LowBandwidthMode = v);
             _enterSendCb = MakeCheckBox("Enter To Send", v => _vm.Settings.EnterToSend = v);
             _notifyCb = MakeCheckBox("Notifications", v => _vm.Settings.EnableNotifications = v);
             _muteGroupsCb = MakeCheckBox("Mute All Groups by Default", v => _vm.Settings.MuteAllGroupsByDefault = v);
-            _settingsPane.AddView(_autoLoginCb);
-            _settingsPane.AddView(_lowBwCb);
-            _settingsPane.AddView(_enterSendCb);
-            _settingsPane.AddView(_notifyCb);
-            _settingsPane.AddView(_muteGroupsCb);
+            settingsInner.AddView(_autoLoginCb);
+            settingsInner.AddView(_lowBwCb);
+            settingsInner.AddView(_enterSendCb);
+            settingsInner.AddView(_notifyCb);
+            settingsInner.AddView(_muteGroupsCb);
 
             var saveBtn = new Button(this) { Text = "Save Preferences", Focusable = true };
+            saveBtn.SetTextSize(ComplexUnitType.Dip, 12f);
+            saveBtn.SetAllCaps(false);
+            saveBtn.SetMinHeight(0);
+            saveBtn.SetMinimumHeight(0);
+            saveBtn.SetPadding(Dp(10), Dp(6), Dp(10), Dp(6));
             saveBtn.SetTextColor(Color.White);
             saveBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            var saveLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+            saveLp.SetMargins(0, Dp(8), 0, 0);
+            saveBtn.LayoutParameters = saveLp;
             saveBtn.Click += async (_, __) =>
             {
                 await _vm.Settings.SaveAsync();
                 Toast.MakeText(this, "Saved", ToastLength.Short)?.Show();
             };
-            _settingsPane.AddView(saveBtn);
+            settingsInner.AddView(saveBtn);
+            _settingsPane.AddView(settingsInner);
             root.AddView(_settingsPane);
 
             SetContentView(root);
@@ -210,13 +239,18 @@ namespace Anna.Android
             var b = new Button(this)
             {
                 Text = text,
-                TextSize = 11f,
                 Focusable = true
             };
-            b.SetPadding(Dp(6), Dp(2), Dp(6), Dp(2));
+            b.SetTextSize(ComplexUnitType.Dip, 10f);
+            b.SetAllCaps(false);
+            b.SetMinWidth(0);
+            b.SetMinimumWidth(0);
+            b.SetMinHeight(0);
+            b.SetMinimumHeight(0);
+            b.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
             b.SetTextColor(Color.White);
             b.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
-            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(30));
+            var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
             lp.SetMargins(Dp(4), 0, 0, 0);
             b.LayoutParameters = lp;
             b.Click += (_, __) => onClick();
@@ -225,7 +259,8 @@ namespace Anna.Android
 
         private CheckBox MakeCheckBox(string label, Action<bool> setter)
         {
-            var cb = new CheckBox(this) { Text = label, Focusable = true, TextSize = 13f };
+            var cb = new CheckBox(this) { Text = label, Focusable = true };
+            cb.SetTextSize(ComplexUnitType.Dip, 12f);
             cb.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             cb.CheckedChange += (_, e) => { if (!_syncingPrefs) setter(e.IsChecked); };
             return cb;
@@ -479,14 +514,28 @@ namespace Anna.Android
             private static LinearLayout BuildRow(Context ctx)
             {
                 var d = ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                var row = new LinearLayout(ctx) { Orientation = Orientation.Vertical };
-                row.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
-                var t1 = new TextView(ctx) { TextSize = 14f };
+                var row = new LinearLayout(ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                row.SetPadding((int)(8 * d), (int)(5 * d), (int)(8 * d), (int)(5 * d));
+                var t1 = new TextView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                t1.SetTextSize(ComplexUnitType.Dip, 12.5f);
                 t1.SetTextColor(Color.ParseColor("#222222"));
                 t1.SetSingleLine(true);
-                var t2 = new TextView(ctx) { TextSize = 12f };
+                t1.Ellipsize = TextUtils.TruncateAt.End;
+                var t2 = new TextView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                t2.SetTextSize(ComplexUnitType.Dip, 10.5f);
                 t2.SetTextColor(Color.ParseColor("#666666"));
                 t2.SetSingleLine(true);
+                t2.Ellipsize = TextUtils.TruncateAt.End;
                 row.AddView(t1);
                 row.AddView(t2);
                 return row;
@@ -508,24 +557,29 @@ namespace Anna.Android
             {
                 var item = _items[position];
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                var tv = convertView as TextView ?? new TextView(_ctx);
+                var tv = convertView as TextView ?? new TextView(_ctx)
+                {
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                tv.SetSingleLine(true);
+                tv.Ellipsize = TextUtils.TruncateAt.End;
                 if (item.IsHeader)
                 {
-                    tv.TextSize = 13f;
+                    tv.SetTextSize(ComplexUnitType.Dip, 12f);
                     tv.SetTypeface(null, TypefaceStyle.Bold);
                     tv.SetBackgroundColor(Color.ParseColor("#ECEEF4"));
                     tv.SetTextColor(Color.ParseColor("#333344"));
-                    tv.SetPadding((int)(8 * d), (int)(7 * d), (int)(8 * d), (int)(7 * d));
+                    tv.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
                     var arrow = item.IsExpanded ? "▼" : "▶";
                     tv.Text = $"{arrow} {item.CategoryName} ({item.Count})";
                 }
                 else
                 {
-                    tv.TextSize = 14f;
+                    tv.SetTextSize(ComplexUnitType.Dip, 12.5f);
                     tv.SetTypeface(null, TypefaceStyle.Normal);
                     tv.SetBackgroundColor(Color.Transparent);
                     tv.SetTextColor(Color.ParseColor("#222222"));
-                    tv.SetPadding((int)(18 * d), (int)(8 * d), (int)(8 * d), (int)(8 * d));
+                    tv.SetPadding((int)(16 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
                     var c = item.Contact;
                     tv.Text = c != null ? $"{c.DisplayName} ({c.UserId})" : string.Empty;
                 }
@@ -544,9 +598,16 @@ namespace Anna.Android
 
             public override View GetView(int position, View? convertView, ViewGroup? parent)
             {
-                var tv = convertView as TextView ?? new TextView(_ctx) { TextSize = 14f };
+                var tv = convertView as TextView ?? new TextView(_ctx)
+                {
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                tv.SetPadding((int)(8 * d), (int)(8 * d), (int)(8 * d), (int)(8 * d));
+                tv.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                tv.SetSingleLine(true);
+                tv.Ellipsize = TextUtils.TruncateAt.End;
+                tv.SetPadding((int)(8 * d), (int)(7 * d), (int)(8 * d), (int)(7 * d));
+                tv.SetTextColor(Color.ParseColor("#222222"));
                 var item = _items[position];
                 tv.Text = $"{item.Name} ({item.GroupId})";
                 return tv;

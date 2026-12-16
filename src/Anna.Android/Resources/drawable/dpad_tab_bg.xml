@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:state_focused="true" android:state_selected="true">
+    <layer-list>
+      <item>
+        <shape android:shape="rectangle">
+          <solid android:color="#5A3F91" />
+          <stroke android:width="2dp" android:color="#FFD54F" />
+        </shape>
+      </item>
+      <item android:top="25dp">
+        <shape android:shape="rectangle">
+          <solid android:color="#FFFFFF" />
+        </shape>
+      </item>
+    </layer-list>
+  </item>
   <item android:state_focused="true">
     <shape android:shape="rectangle">
       <solid android:color="#8F77BF" />
@@ -7,9 +22,18 @@
     </shape>
   </item>
   <item android:state_selected="true">
-    <shape android:shape="rectangle">
-      <solid android:color="#5A3F91" />
-    </shape>
+    <layer-list>
+      <item>
+        <shape android:shape="rectangle">
+          <solid android:color="#5A3F91" />
+        </shape>
+      </item>
+      <item android:top="25dp">
+        <shape android:shape="rectangle">
+          <solid android:color="#FFFFFF" />
+        </shape>
+      </item>
+    </layer-list>
   </item>
   <item>
     <shape android:shape="rectangle">

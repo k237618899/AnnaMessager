@@ -4,8 +4,11 @@ using System.Collections.Specialized;
 using System.Linq;
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.Graphics;
 using Android.OS;
+using Android.Text;
+using Android.Util;
 using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
@@ -15,7 +18,7 @@ using Anna.Core.ViewModels;
 
 namespace Anna.Android
 {
-    [Activity(Label = "Chat")]
+    [Activity(Label = "Chat", ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class ChatRoomActivity : Activity
     {
         private const int MessageListId = 1001;
@@ -69,23 +72,31 @@ namespace Anna.Android
 
             // Header
             var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            header.SetGravity(GravityFlags.CenterVertical);
             header.SetBackgroundColor(Color.ParseColor("#765CA8"));
-            header.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
+            header.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
 
             _titleView = new TextView(this)
             {
                 Text = "Chat",
-                TextSize = 15f,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
+            _titleView.SetTextSize(ComplexUnitType.Dip, 13f);
             _titleView.SetTextColor(Color.White);
             _titleView.SetSingleLine(true);
+            _titleView.Ellipsize = TextUtils.TruncateAt.End;
             header.AddView(_titleView);
 
-            _olderBtn = new Button(this) { Text = "Older", TextSize = 11f, Focusable = true };
+            _olderBtn = new Button(this) { Text = "Older", Focusable = true };
+            _olderBtn.SetTextSize(ComplexUnitType.Dip, 10f);
+            _olderBtn.SetAllCaps(false);
+            _olderBtn.SetMinWidth(0);
+            _olderBtn.SetMinimumWidth(0);
+            _olderBtn.SetMinHeight(0);
+            _olderBtn.SetMinimumHeight(0);
             _olderBtn.SetTextColor(Color.White);
             _olderBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
-            _olderBtn.SetPadding(Dp(6), Dp(2), Dp(6), Dp(2));
+            _olderBtn.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
             _olderBtn.Click += async (_, __) => await _vm.LoadOlderHistoryAsync();
             header.AddView(_olderBtn);
             root.AddView(header);
@@ -118,10 +129,19 @@ namespace Anna.Android
             _replyBar.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
             _replyLabel = new TextView(this)
             {
-                TextSize = 12f,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
-            var cancelReplyBtn = new Button(this) { Text = "X", TextSize = 11f, Focusable = true };
+            _replyLabel.SetTextSize(ComplexUnitType.Dip, 11f);
+            _replyLabel.SetSingleLine(true);
+            _replyLabel.Ellipsize = TextUtils.TruncateAt.End;
+            var cancelReplyBtn = new Button(this) { Text = "×", Focusable = true };
+            cancelReplyBtn.SetTextSize(ComplexUnitType.Dip, 11f);
+            cancelReplyBtn.SetAllCaps(false);
+            cancelReplyBtn.SetMinWidth(0);
+            cancelReplyBtn.SetMinimumWidth(0);
+            cancelReplyBtn.SetMinHeight(0);
+            cancelReplyBtn.SetMinimumHeight(0);
+            cancelReplyBtn.SetPadding(Dp(6), Dp(2), Dp(6), Dp(2));
             cancelReplyBtn.Click += (_, __) => _vm.ReplyTarget = null;
             _replyBar.AddView(_replyLabel);
             _replyBar.AddView(cancelReplyBtn);
@@ -129,14 +149,14 @@ namespace Anna.Android
 
             // Bottom Input Bar (100% D-Pad focusable)
             var inputBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            inputBar.SetGravity(GravityFlags.CenterVertical);
             inputBar.SetBackgroundColor(Color.ParseColor("#F7F8FA"));
-            inputBar.SetPadding(Dp(6), Dp(6), Dp(6), Dp(6));
+            inputBar.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
 
             _inputBox = new EditText(this)
             {
                 Id = InputBoxId,
                 Hint = "Message...",
-                TextSize = 14f,
                 Focusable = true,
                 FocusableInTouchMode = true,
                 NextFocusUpId = MessageListId,
@@ -144,8 +164,10 @@ namespace Anna.Android
                 ImeOptions = ImeAction.Send,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
+            _inputBox.SetTextSize(ComplexUnitType.Dip, 12.5f);
+            _inputBox.SetMaxLines(3);
             _inputBox.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
-            _inputBox.SetPadding(Dp(6), Dp(6), Dp(6), Dp(6));
+            _inputBox.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
             _inputBox.TextChanged += (_, __) => _vm.InputText = _inputBox.Text ?? string.Empty;
             _inputBox.EditorAction += async (_, e) =>
             {
@@ -172,15 +194,21 @@ namespace Anna.Android
             {
                 Id = SendButtonId,
                 Text = "Send",
-                TextSize = 13f,
                 Focusable = true,
                 NextFocusLeftId = InputBoxId,
                 NextFocusUpId = MessageListId
             };
+            _sendButton.SetTextSize(ComplexUnitType.Dip, 11f);
+            _sendButton.SetAllCaps(false);
+            _sendButton.SetMinWidth(0);
+            _sendButton.SetMinimumWidth(0);
+            _sendButton.SetMinHeight(0);
+            _sendButton.SetMinimumHeight(0);
+            _sendButton.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
             _sendButton.SetTextColor(Color.White);
             _sendButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             var sendLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
-            sendLp.SetMargins(Dp(6), 0, 0, 0);
+            sendLp.SetMargins(Dp(5), 0, 0, 0);
             _sendButton.LayoutParameters = sendLp;
             _sendButton.Click += async (_, __) => await SendAndClearAsync();
 
@@ -322,7 +350,7 @@ namespace Anna.Android
                     }
                     else if (chosen == "Copy Text")
                     {
-                        var cm = GetSystemService(ClipboardService) as ClipboardManager;
+                        var cm = GetSystemService(ClipboardService) as global::Android.Content.ClipboardManager;
                         if (cm != null)
                         {
                             cm.PrimaryClip = ClipData.NewPlainText("msg", msg.GetPreviewText());
@@ -525,19 +553,29 @@ namespace Anna.Android
             private Holder CreateHolder()
             {
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                var container = new LinearLayout(_ctx) { Orientation = Orientation.Vertical };
+                var container = new LinearLayout(_ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
                 container.SetPadding((int)(6 * d), (int)(3 * d), (int)(6 * d), (int)(3 * d));
 
-                var bubble = new LinearLayout(_ctx) { Orientation = Orientation.Vertical };
-                bubble.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+                var bubble = new LinearLayout(_ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                };
+                bubble.SetPadding((int)(8 * d), (int)(5 * d), (int)(8 * d), (int)(5 * d));
 
-                var meta = new TextView(_ctx) { TextSize = 10f };
+                var meta = new TextView(_ctx);
+                meta.SetTextSize(ComplexUnitType.Dip, 9.5f);
                 var body = new TextView(_ctx)
                 {
-                    TextSize = 13f,
                     AutoLinkMask = global::Android.Text.Util.MatchOptions.WebUrls,
                     LinksClickable = true
                 };
+                body.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                body.SetMaxWidth((int)(280 * d));
                 var thumb = new ImageView(_ctx) { Visibility = ViewStates.Gone };
                 thumb.SetAdjustViewBounds(true);
 

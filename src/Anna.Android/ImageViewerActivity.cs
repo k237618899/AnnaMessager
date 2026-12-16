@@ -1,5 +1,6 @@
 using System;
 using Android.App;
+using Android.Content.PM;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
@@ -8,7 +9,7 @@ using Anna.Android.Services;
 
 namespace Anna.Android
 {
-    [Activity(Label = "Image")]
+    [Activity(Label = "Image", ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class ImageViewerActivity : Activity
     {
         private ZoomableImageView? _imageView;

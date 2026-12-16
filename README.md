@@ -29,7 +29,7 @@
 
 | Windows 10 Mobile (Lumia 950 XL) | Windows 10 / 11 Desktop | Android 翻蓋機 |
 | :---: | :---: | :---: |
-| ![Windows 10 Mobile 聊天介面](docs/screenshots/win10m-chat.png) | ![Windows Desktop 雙欄介面](docs/screenshots/windows-desktop.png) | *待補充實機翻拍 / `adb screencap` 截圖（詳見 [TODO.md](TODO.md)）* |
+| ![Windows 10 Mobile 聊天介面](docs/screenshots/win10m-chat.png) | ![Windows Desktop 雙欄介面](docs/screenshots/windows-desktop.png) | ![Android 翻蓋機聊天介面](docs/screenshots/android-flip.png) |
 
 ---
 
@@ -44,7 +44,7 @@ AnnaMessagerNext/
 │   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
 │   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
 ├── tests/
-│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 36 項全數通過)
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 39 項全數通過)
 ├── tools/
 │   └── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
 └── docs/

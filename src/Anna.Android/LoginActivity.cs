@@ -1,8 +1,10 @@
 using System;
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.OS;
 using Android.Text;
+using Android.Util;
 using Android.Views;
 using Android.Widget;
 using Anna.Android.Services;
@@ -12,7 +14,7 @@ using Anna.Core.ViewModels;
 
 namespace Anna.Android
 {
-    [Activity(Label = "AnnaNext", MainLauncher = true)]
+    [Activity(Label = "AnnaNext", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class LoginActivity : Activity, INavigationService
     {
         private LoginViewModel _vm = null!;
@@ -52,9 +54,9 @@ namespace Anna.Android
 
             var title = new TextView(this)
             {
-                Text = "AnnaNext (Flip / D-Pad)",
-                TextSize = 18f
+                Text = "AnnaNext (Flip / D-Pad)"
             };
+            title.SetTextSize(ComplexUnitType.Dip, 15f);
             title.SetTextColor(global::Android.Graphics.Color.ParseColor("#765CA8"));
             root.AddView(title);
 
@@ -100,15 +102,21 @@ namespace Anna.Android
                 Text = "Connect",
                 Focusable = true
             };
+            _connectButton.SetTextSize(ComplexUnitType.Dip, 12.5f);
+            _connectButton.SetAllCaps(false);
+            _connectButton.SetMinHeight(0);
+            _connectButton.SetMinimumHeight(0);
+            _connectButton.SetPadding(Dp(8), Dp(7), Dp(8), Dp(7));
             _connectButton.SetTextColor(global::Android.Graphics.Color.White);
             _connectButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             var btnParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
-            btnParams.SetMargins(0, Dp(10), 0, Dp(6));
+            btnParams.SetMargins(0, Dp(8), 0, Dp(6));
             _connectButton.LayoutParameters = btnParams;
             _connectButton.Click += async (_, __) => await _vm.ConnectAsync();
             root.AddView(_connectButton);
 
-            _statusText = new TextView(this) { TextSize = 13f };
+            _statusText = new TextView(this);
+            _statusText.SetTextSize(ComplexUnitType.Dip, 11.5f);
             root.AddView(_statusText);
 
             scroll.AddView(root);
@@ -117,8 +125,9 @@ namespace Anna.Android
 
         private TextView MakeLabel(string text)
         {
-            var tv = new TextView(this) { Text = text, TextSize = 12f };
-            tv.SetPadding(0, Dp(6), 0, Dp(2));
+            var tv = new TextView(this) { Text = text };
+            tv.SetTextSize(ComplexUnitType.Dip, 11f);
+            tv.SetPadding(0, Dp(5), 0, Dp(2));
             return tv;
         }
 
@@ -129,9 +138,9 @@ namespace Anna.Android
                 Hint = hint,
                 InputType = inputType,
                 Focusable = true,
-                FocusableInTouchMode = true,
-                TextSize = 14f
+                FocusableInTouchMode = true
             };
+            edit.SetTextSize(ComplexUnitType.Dip, 12.5f);
             edit.SetSingleLine(true);
             edit.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             var p = Dp(6);

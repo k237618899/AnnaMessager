@@ -21,7 +21,7 @@
 ## 待辦與後續計畫
 
 ### 近期實機驗證與文件
-- [ ] 在 **Android 實體翻蓋機** 安裝 `com.annanext.flip-Signed.apk`，以 `adb exec-out screencap -p > docs/screenshots/android-flip.png` 補充 Android 端去識別化截圖至 README。
+- [x] 在 **Android 實體翻蓋機**（Sharp AQUOS Keitai 3 / SH-02L）安裝 `com.annanext.flip-Signed.apk`，完成直向鎖定、D-Pad 與 `dp` 介面適配並補充去識別化截圖至 README。
 - [ ] 在 Lumia 950 XL (`v1.0.13.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
 
 ### 功能改進（計畫中）
