@@ -475,7 +475,7 @@
                     </Border>
                     <ToggleSwitch Header="Auto Login" IsOn="{Binding Settings.AutoLogin, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="Low Bandwidth Mode (Mobile)" IsOn="{Binding Settings.LowBandwidthMode, Mode=TwoWay}" />
-                    <ToggleSwitch Margin="0,8,0,0" Header="Enter To Send" IsOn="{Binding Settings.EnterToSend, Mode=TwoWay}" />
+                    <ToggleSwitch Margin="0,8,0,0" Header="Enter 發送（關閉則改為 Ctrl+Enter 發送）" IsOn="{Binding Settings.EnterToSend, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="Toast Notifications" IsOn="{Binding Settings.EnableNotifications, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="Mute All Groups by Default" IsOn="{Binding Settings.MuteAllGroupsByDefault, Mode=TwoWay}" />
                     <ToggleSwitch Margin="0,8,0,0" Header="背景即時連線 (開: A 保活 / 關: B 每15分輪詢)" IsOn="{Binding Settings.KeepBackgroundConnection, Mode=TwoWay}" />

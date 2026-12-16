@@ -60,6 +60,7 @@ namespace Anna.UWP
                 if (services != null)
                 {
                     services.SessionStore.IsInBackground = true;
+                    await services.SessionStore.FlushPendingPersistenceAsync();
                     await services.BackgroundController.OnSuspendingOrBackgroundingAsync();
                 }
             }

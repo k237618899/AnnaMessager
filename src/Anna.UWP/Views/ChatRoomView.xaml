@@ -2,6 +2,7 @@
     x:Class="Anna.UWP.Views.ChatRoomView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Anna.UWP.Controls"
     xmlns:conv="using:Anna.UWP.Converters">
 
     <UserControl.Resources>
@@ -674,24 +675,26 @@
                 FontFamily="Segoe MDL2 Assets"
                 FontSize="15"
                 ToolTipService.ToolTip="錄製語音" />
-            <TextBox
+            <controls:ChatInputTextBox
                 x:Name="InputBox"
                 Grid.Column="3"
                 Margin="0,0,6,0"
                 AcceptsReturn="True"
-                KeyDown="InputBox_KeyDown"
                 MaxHeight="100"
                 PlaceholderText="Type a message..."
+                SendRequested="InputBox_SendRequested"
                 Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                 TextWrapping="Wrap" />
             <Button
+                x:Name="SendBtn"
                 Grid.Column="4"
                 Height="36"
                 Padding="12,0"
                 Background="{StaticResource AnnaAccentBrush}"
-                Command="{Binding SendTextCommand}"
+                Click="SendBtn_Click"
                 Content="Send"
-                Foreground="White" />
+                Foreground="White"
+                IsTabStop="False" />
         </Grid>
 
         <MediaElement
@@ -1039,21 +1042,28 @@
             <ScrollViewer
                 x:Name="PreviewZoomScrollViewer"
                 Grid.Row="1"
+                HorizontalContentAlignment="Center"
                 HorizontalScrollBarVisibility="Auto"
                 HorizontalScrollMode="Enabled"
                 MaxZoomFactor="5.0"
                 MinZoomFactor="1.0"
                 SizeChanged="PreviewZoomScrollViewer_SizeChanged"
+                VerticalContentAlignment="Center"
                 VerticalScrollBarVisibility="Auto"
                 VerticalScrollMode="Enabled"
                 ViewChanged="PreviewZoomScrollViewer_ViewChanged"
                 ZoomMode="Enabled">
-                <Image
-                    x:Name="PreviewFullImage"
+                <Grid
+                    x:Name="PreviewImageHost"
                     HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    DoubleTapped="PreviewFullImage_DoubleTapped"
-                    Stretch="Uniform" />
+                    VerticalAlignment="Center">
+                    <Image
+                        x:Name="PreviewFullImage"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        DoubleTapped="PreviewFullImage_DoubleTapped"
+                        Stretch="Uniform" />
+                </Grid>
             </ScrollViewer>
         </Grid>
 

@@ -13,11 +13,17 @@ namespace Anna.Core.State
     /// </summary>
     public sealed class ChatSessionStore : IDisposable
     {
+        private const int MaxStoredMessagesPerChat = 300;
+        private const int StoredMessagesTrimTarget = 240;
+
         private readonly IChatBackendFactory _backendFactory;
         private readonly IChatRepository _repository;
         private readonly INotificationService _notifications;
         private readonly ISettingsStore _settings;
         private readonly object _syncRoot = new object();
+        private readonly HashSet<ConversationKey> _dirtyMessageChats = new HashSet<ConversationKey>();
+        private readonly Timer _persistTimer;
+        private bool _dirtyConversations;
 
         private readonly Dictionary<ConversationKey, ConversationSummary> _conversations = new Dictionary<ConversationKey, ConversationSummary>();
         private readonly Dictionary<ConversationKey, List<UnifiedMessage>> _messagesByChat = new Dictionary<ConversationKey, List<UnifiedMessage>>();
@@ -47,6 +53,7 @@ namespace Anna.Core.State
             _repository = repository ?? new InMemoryChatRepository();
             _notifications = notifications;
             _settings = settings;
+            _persistTimer = new Timer(_ => { var __ = FlushPendingPersistenceAsync(); }, null, Timeout.Infinite, Timeout.Infinite);
         }
 
         public ServerProfile ActiveProfile { get; private set; }
@@ -723,8 +730,7 @@ namespace Anna.Core.State
 
             MessageAdded?.Invoke(this, message);
             ConversationsChanged?.Invoke(this, EventArgs.Empty);
-            _ = PersistMessagesAsync(message.Conversation);
-            _ = PersistConversationsAsync();
+            SchedulePersistence(message.Conversation);
 
             if (!message.IsFromSelf && _enableNotifications && ShouldIncrementUnread(message) && _notifications != null)
             {
@@ -845,6 +851,23 @@ namespace Anna.Core.State
                 summary.UnreadCount++;
             }
 
+            if (isLiveMessage && list.Count > MaxStoredMessagesPerChat)
+            {
+                var removeCount = list.Count - StoredMessagesTrimTarget;
+                list.RemoveRange(0, removeCount);
+                if (idSet.Count > MaxStoredMessagesPerChat * 2)
+                {
+                    idSet.Clear();
+                    foreach (var m in list)
+                    {
+                        if (!string.IsNullOrEmpty(m.MessageId))
+                        {
+                            idSet.Add(m.MessageId);
+                        }
+                    }
+                }
+            }
+
             return true;
         }
 
@@ -888,6 +911,63 @@ namespace Anna.Core.State
             }
         }
 
+        private void SchedulePersistence(ConversationKey key)
+        {
+            lock (_syncRoot)
+            {
+                _dirtyConversations = true;
+                if (key.IsValid)
+                {
+                    _dirtyMessageChats.Add(key);
+                }
+            }
+            try
+            {
+                _persistTimer.Change(2500, Timeout.Infinite);
+            }
+            catch
+            {
+            }
+        }
+
+        public async Task FlushPendingPersistenceAsync()
+        {
+            List<ConversationKey> chatsToSave = null;
+            var saveConvs = false;
+
+            lock (_syncRoot)
+            {
+                if (_dirtyConversations)
+                {
+                    saveConvs = true;
+                    _dirtyConversations = false;
+                }
+                if (_dirtyMessageChats.Count > 0)
+                {
+                    chatsToSave = _dirtyMessageChats.ToList();
+                    _dirtyMessageChats.Clear();
+                }
+            }
+
+            try
+            {
+                if (saveConvs)
+                {
+                    await PersistConversationsAsync().ConfigureAwait(false);
+                }
+                if (chatsToSave != null)
+                {
+                    foreach (var chatKey in chatsToSave)
+                    {
+                        await PersistMessagesAsync(chatKey).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private Task PersistConversationsAsync()
         {
             var snapshot = GetConversationsSnapshot();
@@ -904,6 +984,9 @@ namespace Anna.Core.State
         {
             if (_disposed) return;
             _disposed = true;
+            try { _persistTimer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+            try { _persistTimer.Dispose(); } catch { }
+            try { FlushPendingPersistenceAsync().GetAwaiter().GetResult(); } catch { }
             try { DisconnectAsync().GetAwaiter().GetResult(); } catch { }
         }
     }

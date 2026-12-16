@@ -101,5 +101,49 @@ namespace Anna.Core.Tests
             Assert.Contains(ConnectionState.Connected, states);
             Assert.Contains(ConnectionState.Reconnecting, states);
         }
+
+        [Fact]
+        public async Task CoalescedPersistence_FlushAndRamCap_WorkCorrectly()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var echo = req["echo"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "get_login_info") return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"user_id\":10001,\"nickname\":\"Me\"}}}}";
+                return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[]}}";
+            };
+
+            var repo = new InMemoryChatRepository();
+            using var store = new ChatSessionStore(new ChatBackendFactory(wsFactory, new FakeHttpTransport()), repo);
+            await store.ConnectAndSyncAsync(new ServerProfile
+            {
+                Protocol = BackendProtocol.OneBot11,
+                ServerUrl = "ws://127.0.0.1:3001",
+                HeartbeatTimeoutSeconds = 0
+            });
+
+            for (var i = 1; i <= 310; i++)
+            {
+                wsFactory.Latest.SimulateIncomingText(new JObject
+                {
+                    ["post_type"] = "message",
+                    ["message_type"] = "group",
+                    ["group_id"] = 901,
+                    ["user_id"] = 20002,
+                    ["message_id"] = i,
+                    ["time"] = 1734200000 + i,
+                    ["message"] = $"msg {i}"
+                }.ToString());
+            }
+
+            var inRam = store.GetMessagesSnapshot(new ConversationKey(ConversationType.Group, "901"));
+            Assert.True(inRam.Count <= 300);
+
+            await store.FlushPendingPersistenceAsync();
+            var persisted = await repo.LoadMessagesAsync(new ConversationKey(ConversationType.Group, "901"), 400);
+            Assert.Equal(inRam.Count, persisted.Count);
+        }
     }
 }

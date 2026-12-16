@@ -37,6 +37,28 @@ namespace Anna.UWP.Views
         private static readonly bool CanControlAutoPlay =
             ApiInformation.IsPropertyPresent("Windows.UI.Xaml.Media.Imaging.BitmapImage", "AutoPlay");
 
+        private static readonly bool SupportsNativeWebP = DetectNativeWebPSupport();
+
+        private static bool DetectNativeWebPSupport()
+        {
+            try
+            {
+                var webpCodecId = new Guid("7693E886-51C9-4070-8419-9F70738EC8FA");
+                foreach (var info in BitmapDecoder.GetDecoderInformationEnumerator())
+                {
+                    if (info.CodecId == webpCodecId) return true;
+                    if (info.FileExtensions != null && info.FileExtensions.Any(e => string.Equals(e, ".webp", StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                    if (info.MimeTypes != null && info.MimeTypes.Any(m => string.Equals(m, "image/webp", StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
         private static readonly Dictionary<string, WeakReference<BitmapImage>> BubbleImageCache =
             new Dictionary<string, WeakReference<BitmapImage>>(StringComparer.Ordinal);
 
@@ -89,6 +111,12 @@ namespace Anna.UWP.Views
         public ChatRoomView()
         {
             InitializeComponent();
+            if (ApiInformation.IsPropertyPresent("Windows.UI.Xaml.UIElement", "AllowFocusOnInteraction"))
+            {
+                SendBtn.AllowFocusOnInteraction = false;
+                StickerBtn.AllowFocusOnInteraction = false;
+                AttachBtn.AllowFocusOnInteraction = false;
+            }
         }
 
         public async Task LoadConversationAsync(ChatRoomViewModel vm, ConversationKey key, string title)
@@ -114,6 +142,13 @@ namespace Anna.UWP.Views
             var prefs = await UwpAppServices.Current.Storage.GetPreferencesAsync();
             _lowBandwidth = prefs != null && prefs.LowBandwidthMode;
             _mediaProxyBaseUrl = prefs?.MediaTranscodeProxyUrl;
+            InputBox.EnterToSend = prefs == null || prefs.EnterToSend;
+
+            if (UwpAppServices.Current?.SessionStore != null)
+            {
+                UwpAppServices.Current.SessionStore.PreferencesApplied -= OnStorePreferencesApplied;
+                UwpAppServices.Current.SessionStore.PreferencesApplied += OnStorePreferencesApplied;
+            }
 
             if (_vm != null)
             {
@@ -196,12 +231,18 @@ namespace Anna.UWP.Views
         {
             PreviewFullImage.Source = null;
             ForwardDetailList.ItemsSource = null;
+            StickerGrid.ItemsSource = null;
+            SystemFaceGrid.ItemsSource = null;
             _forwardStack.Clear();
             _imageErrorDetails.Clear();
             ClearPendingPhotoConfirm();
             var _ = StopAndDisposeVoiceRecorderAsync();
             CloseVideoPlayer();
             StopAudioPlayer();
+            if (UwpAppServices.Current?.SessionStore != null)
+            {
+                UwpAppServices.Current.SessionStore.PreferencesApplied -= OnStorePreferencesApplied;
+            }
             DetachViewModel();
             if (_scrollViewer != null)
             {
@@ -567,7 +608,8 @@ namespace Anna.UWP.Views
                 }
             }
 
-            ShowImageFallback(img, imgSeg, IsWebPImage(cachedOrCurrentUrl, imgSeg) && string.IsNullOrWhiteSpace(_mediaProxyBaseUrl));
+            var webpBlockedNatively = IsWebPImage(cachedOrCurrentUrl, imgSeg) && !SupportsNativeWebP;
+            ShowImageFallback(img, imgSeg, webpBlockedNatively && string.IsNullOrWhiteSpace(_mediaProxyBaseUrl));
         }
 
         private async void ImgFallback_Tapped(object sender, TappedRoutedEventArgs e)
@@ -624,7 +666,7 @@ namespace Anna.UWP.Views
                     {
                         var head = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(16, bytes.Length));
                         var looksWebP = head.StartsWith("RIFF", StringComparison.Ordinal) && head.Contains("WEBP");
-                        if (looksWebP)
+                        if (looksWebP && !SupportsNativeWebP)
                         {
                             if (!string.IsNullOrWhiteSpace(_mediaProxyBaseUrl))
                             {
@@ -667,7 +709,7 @@ namespace Anna.UWP.Views
                 probeError = ex.Message;
             }
 
-            fallback.Text = IsWebPImage(url, imgSeg) && string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
+            fallback.Text = IsWebPImage(url, imgSeg) && !SupportsNativeWebP && string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
                 ? $"🖼️ {label} (WebP 需轉檔代理 · 點擊重試)"
                 : $"🖼️ {label} (載入失敗 · 點擊查看原因)";
 
@@ -771,7 +813,7 @@ namespace Anna.UWP.Views
             }
 
             var isWebP = IsWebPImage(url, imgSeg);
-            if (isWebP)
+            if (isWebP && !SupportsNativeWebP)
             {
                 if (!string.IsNullOrWhiteSpace(_mediaProxyBaseUrl) && !string.IsNullOrWhiteSpace(url))
                 {
@@ -1273,6 +1315,7 @@ namespace Anna.UWP.Views
                     ImagePreviewOverlay.Visibility = Visibility.Visible;
                     var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
                     {
+                        SyncPreviewImageBounds();
                         PreviewZoomScrollViewer.ChangeView(0, 0, 1.0f, true);
                     });
                 }
@@ -1284,7 +1327,7 @@ namespace Anna.UWP.Views
 
         private void OpenImagePreviewUrl(string url, bool isWebP)
         {
-            if (!string.IsNullOrWhiteSpace(url) && isWebP && !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl))
+            if (!string.IsNullOrWhiteSpace(url) && isWebP && !SupportsNativeWebP && !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl))
             {
                 url = RewriteMediaProxyUrl("image", url);
             }
@@ -1296,16 +1339,23 @@ namespace Anna.UWP.Views
             ImagePreviewOverlay.Visibility = Visibility.Visible;
             var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
+                SyncPreviewImageBounds();
                 PreviewZoomScrollViewer.ChangeView(0, 0, 1.0f, true);
             });
         }
 
         private void SyncPreviewImageBounds()
         {
-            if (PreviewZoomScrollViewer.ViewportWidth > 0 && PreviewZoomScrollViewer.ViewportHeight > 0)
+            var w = PreviewZoomScrollViewer.ViewportWidth;
+            var h = PreviewZoomScrollViewer.ViewportHeight;
+            if (w <= 0) w = Window.Current?.Bounds.Width ?? 0;
+            if (h <= 0) h = Math.Max(200, (Window.Current?.Bounds.Height ?? 0) - 64);
+            if (w > 0 && h > 0)
             {
-                PreviewFullImage.Width = PreviewZoomScrollViewer.ViewportWidth;
-                PreviewFullImage.Height = PreviewZoomScrollViewer.ViewportHeight;
+                PreviewImageHost.Width = w;
+                PreviewImageHost.Height = h;
+                PreviewFullImage.MaxWidth = w;
+                PreviewFullImage.MaxHeight = h;
             }
         }
 
@@ -1586,16 +1636,32 @@ namespace Anna.UWP.Views
             return null;
         }
 
-        private async void InputBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        private void OnStorePreferencesApplied(object sender, Anna.Core.Abstractions.AppPreferences prefs)
         {
-            if (e.Key != VirtualKey.Enter || _vm == null) return;
-            var shiftState = Window.Current.CoreWindow.GetKeyState(VirtualKey.Shift);
-            var isShiftDown = (shiftState & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            if (!isShiftDown)
+            if (prefs == null) return;
+            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
-                e.Handled = true;
-                await _vm.SendTextAsync();
-            }
+                _lowBandwidth = prefs.LowBandwidthMode;
+                _mediaProxyBaseUrl = prefs.MediaTranscodeProxyUrl;
+                InputBox.EnterToSend = prefs.EnterToSend;
+            });
+        }
+
+        private async void InputBox_SendRequested(object sender, EventArgs e)
+        {
+            await SendInputKeepingKeyboardAsync();
+        }
+
+        private async void SendBtn_Click(object sender, RoutedEventArgs e)
+        {
+            await SendInputKeepingKeyboardAsync();
+        }
+
+        private async Task SendInputKeepingKeyboardAsync()
+        {
+            if (_vm == null || !_vm.CanSendText) return;
+            await _vm.SendTextAsync();
+            InputBox.Focus(FocusState.Programmatic);
         }
 
         private void MessageBubble_RightTapped(object sender, RightTappedRoutedEventArgs e)

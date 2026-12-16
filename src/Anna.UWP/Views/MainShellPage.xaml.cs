@@ -208,13 +208,12 @@ namespace Anna.UWP.Views
             }
 
             _isPinningChatListTop = true;
-            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
                 try
                 {
-                    if (_isChatListAtTop && _chatScrollViewer != null)
+                    if (_isChatListAtTop && _chatScrollViewer != null && _chatScrollViewer.VerticalOffset > 0.5)
                     {
-                        ChatListView.UpdateLayout();
                         _chatScrollViewer.ChangeView(null, 0.0, null, true);
                     }
                 }
