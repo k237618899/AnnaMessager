@@ -55,5 +55,27 @@ namespace Anna.Core.Tests
             Assert.Equal("Reply text", SegmentPreviewFormatter.FormatBubbleBodyText(replyMsg));
             Assert.Equal("[Reply Alice: Original] Reply text", SegmentPreviewFormatter.FormatNonImagePreview(replyMsg));
         }
+
+        [Fact]
+        public void LinkTextParser_Extracts_Urls_And_Preserves_Punctuation()
+        {
+            var parts = LinkTextParser.Parse("See https://github.com/k237618899/AnnaMessager，和 https://en.wikipedia.org/wiki/QQ_(software)!");
+            Assert.Equal(5, parts.Count);
+            Assert.Equal("See ", parts[0].Text);
+            Assert.False(parts[0].IsLink);
+
+            Assert.Equal("https://github.com/k237618899/AnnaMessager", parts[1].Text);
+            Assert.True(parts[1].IsLink);
+            Assert.Equal("https://github.com/k237618899/AnnaMessager", parts[1].Uri!.AbsoluteUri);
+
+            Assert.Equal("，和 ", parts[2].Text);
+            Assert.False(parts[2].IsLink);
+
+            Assert.Equal("https://en.wikipedia.org/wiki/QQ_(software)", parts[3].Text);
+            Assert.True(parts[3].IsLink);
+
+            Assert.Equal("!", parts[4].Text);
+            Assert.False(parts[4].IsLink);
+        }
     }
 }

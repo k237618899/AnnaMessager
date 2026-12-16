@@ -40,6 +40,7 @@
             <conv:ContactHeaderArrowConverter x:Key="HeaderArrow" />
             <conv:FirstImageUrlConverter x:Key="FirstImageUrl" />
             <conv:FirstImageVisibilityConverter x:Key="FirstImageVis" />
+            <conv:PinnedBackgroundConverter x:Key="PinBg" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

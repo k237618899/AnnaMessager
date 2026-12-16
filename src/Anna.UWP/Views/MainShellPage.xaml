@@ -213,13 +213,14 @@
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem">
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
                                 </Style>
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate>
                                     <Grid
-                                        Padding="4,8"
-                                        Background="Transparent"
+                                        Padding="12,8"
+                                        Background="{Binding IsPinned, Converter={StaticResource PinBg}}"
                                         Holding="ChatItem_Holding"
                                         RightTapped="ChatItem_RightTapped">
                                         <Grid.ColumnDefinitions>
@@ -242,13 +243,29 @@
                                             </Ellipse>
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock
-                                                FontSize="15"
-                                                FontWeight="SemiBold"
-                                                MaxLines="1"
-                                                Text="{Binding Title}"
-                                                TextTrimming="CharacterEllipsis"
-                                                TextWrapping="NoWrap" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Grid.Column="0"
+                                                    Margin="0,0,5,0"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="Segoe MDL2 Assets"
+                                                    FontSize="12"
+                                                    Foreground="#765CA8"
+                                                    Text="&#xE718;"
+                                                    Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    FontSize="15"
+                                                    FontWeight="SemiBold"
+                                                    MaxLines="1"
+                                                    Text="{Binding Title}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="NoWrap" />
+                                            </Grid>
                                             <TextBlock
                                                 FontSize="12"
                                                 Foreground="#666"

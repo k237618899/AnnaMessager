@@ -467,9 +467,11 @@ namespace Anna.Android
                 var item = _items[position];
                 var titleTv = (TextView)row.GetChildAt(0)!;
                 var previewTv = (TextView)row.GetChildAt(1)!;
+                row.SetBackgroundColor(Color.ParseColor(item.IsPinned ? "#E9E2F6" : "#FFFFFF"));
+                var pinPrefix = item.IsPinned ? "[Pin] " : string.Empty;
                 var mutePrefix = item.IsMuted ? "[Mute] " : string.Empty;
                 var unreadBadge = item.UnreadCount > 0 ? $" [{item.UnreadCount}]" : string.Empty;
-                titleTv.Text = mutePrefix + item.Title + unreadBadge;
+                titleTv.Text = pinPrefix + mutePrefix + item.Title + unreadBadge;
                 previewTv.Text = item.LastMessagePreview;
                 return row;
             }

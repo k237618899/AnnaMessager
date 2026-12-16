@@ -64,11 +64,12 @@
                                 Foreground="#99A"
                                 Text="{Binding Timestamp, Converter={StaticResource ShortTime}}" />
                         </StackPanel>
-                        <TextBlock
+                        <RichTextBlock
                             Margin="0,4,0,0"
+                            controls:LinkTextBinder.FormattedText="{Binding Converter={StaticResource MsgPreview}}"
                             FontSize="14"
                             Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
-                            Text="{Binding Converter={StaticResource MsgPreview}}"
+                            IsTextSelectionEnabled="False"
                             TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
@@ -151,11 +152,12 @@
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="Wrap" />
                         </Border>
-                        <TextBlock
+                        <RichTextBlock
                             Margin="0,4,0,0"
+                            controls:LinkTextBinder.FormattedText="{Binding Converter={StaticResource BodyText}}"
                             FontSize="14"
                             Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
-                            Text="{Binding Converter={StaticResource BodyText}}"
+                            IsTextSelectionEnabled="False"
                             TextWrapping="Wrap"
                             Visibility="{Binding Converter={StaticResource BodyTextVis}}" />
                         <ItemsControl
@@ -752,11 +754,12 @@
                                     <TextBlock Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold" Foreground="#5E4396" Text="{Binding SenderName}" />
                                     <TextBlock FontSize="11" Foreground="#888" Text="{Binding Timestamp, Converter={StaticResource ShortTime}}" />
                                 </StackPanel>
-                                <TextBlock
+                                <RichTextBlock
                                     Margin="0,4,0,0"
+                                    controls:LinkTextBinder.FormattedText="{Binding Converter={StaticResource BodyText}}"
                                     FontSize="13"
                                     Foreground="#1E1E22"
-                                    Text="{Binding Converter={StaticResource BodyText}}"
+                                    IsTextSelectionEnabled="False"
                                     TextWrapping="Wrap"
                                     Visibility="{Binding Converter={StaticResource BodyTextVis}}" />
                                 <ItemsControl

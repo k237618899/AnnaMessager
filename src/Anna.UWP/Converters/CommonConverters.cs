@@ -552,4 +552,17 @@ namespace Anna.UWP.Converters
 
         public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
     }
+
+    public sealed class PinnedBackgroundConverter : IValueConverter
+    {
+        private static readonly SolidColorBrush PinnedBrush = new SolidColorBrush(Color.FromArgb(255, 233, 226, 246));
+        private static readonly SolidColorBrush NormalBrush = new SolidColorBrush(Colors.Transparent);
+
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            return value is bool isPinned && isPinned ? PinnedBrush : NormalBrush;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+    }
 }

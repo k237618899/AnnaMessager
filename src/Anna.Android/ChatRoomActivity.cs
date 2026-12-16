@@ -489,6 +489,7 @@ namespace Anna.Android
                 holder.Body.Text = preview;
                 holder.Body.Visibility = string.IsNullOrEmpty(preview) ? ViewStates.Gone : ViewStates.Visible;
                 holder.Body.SetTextColor(msg.IsFromSelf ? Color.White : Color.ParseColor("#222222"));
+                holder.Body.SetLinkTextColor(Color.ParseColor(msg.IsFromSelf ? "#DCEBFF" : "#1565C0"));
 
                 var imgSeg = !_lowBandwidth ? msg.Segments.OfType<ImageSegment>().FirstOrDefault(s => !string.IsNullOrEmpty(s.Url) || !string.IsNullOrEmpty(s.ResourceId)) : null;
                 if (imgSeg != null)
@@ -531,7 +532,12 @@ namespace Anna.Android
                 bubble.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
 
                 var meta = new TextView(_ctx) { TextSize = 10f };
-                var body = new TextView(_ctx) { TextSize = 13f };
+                var body = new TextView(_ctx)
+                {
+                    TextSize = 13f,
+                    AutoLinkMask = global::Android.Text.Util.MatchOptions.WebUrls,
+                    LinksClickable = true
+                };
                 var thumb = new ImageView(_ctx) { Visibility = ViewStates.Gone };
                 thumb.SetAdjustViewBounds(true);
 
