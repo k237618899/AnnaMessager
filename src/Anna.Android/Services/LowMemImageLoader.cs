@@ -26,7 +26,7 @@ namespace Anna.Android.Services
             _cache = new BitmapLruCache(4 * 1024 * 1024);
         }
 
-        public void LoadInto(ImageView target, string? url, int maxWidthPx = 320, Action? onFailed = null)
+        public void LoadInto(ImageView target, string? url, int maxWidthPx = 320, Action? onFailed = null, Action? onSuccess = null)
         {
             if (string.IsNullOrEmpty(url))
             {
@@ -48,11 +48,12 @@ namespace Anna.Android.Services
                 {
                     target.SetImageBitmap(cached);
                     target.Visibility = global::Android.Views.ViewStates.Visible;
+                    onSuccess?.Invoke();
                     return;
                 }
 
                 target.SetImageDrawable(null);
-                _ = FetchAndBindAsync(target, url!, maxWidthPx, onFailed);
+                _ = FetchAndBindAsync(target, url!, maxWidthPx, onFailed, onSuccess);
             });
         }
 
@@ -108,13 +109,17 @@ namespace Anna.Android.Services
             }
         }
 
-        private async Task FetchAndBindAsync(ImageView target, string url, int maxWidthPx, Action? onFailed)
+        private async Task FetchAndBindAsync(ImageView target, string url, int maxWidthPx, Action? onFailed, Action? onSuccess)
         {
             await _downloadSlots.WaitAsync().ConfigureAwait(false);
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                var bytes = await _http.GetBytesAsync(new Uri(url), null, cts.Token).ConfigureAwait(false);
+                var headers = new System.Collections.Generic.Dictionary<string, string>
+                {
+                    ["User-Agent"] = "Mozilla/5.0 (Linux; Android 8.1.0) AppleWebKit/537.36"
+                };
+                var bytes = await _http.GetBytesAsync(new Uri(url), headers, cts.Token).ConfigureAwait(false);
                 if (bytes == null || bytes.Length == 0)
                 {
                     _dispatcher.Post(() => onFailed?.Invoke());
@@ -124,6 +129,7 @@ namespace Anna.Android.Services
                 var bmp = DecodeSampledBitmap(bytes, maxWidthPx);
                 if (bmp == null)
                 {
+                    global::Android.Util.Log.Warn("AnnaImage", $"DecodeSampledBitmap returned null for {url} ({bytes.Length} bytes)");
                     _dispatcher.Post(() => onFailed?.Invoke());
                     return;
                 }
@@ -135,11 +141,13 @@ namespace Anna.Android.Services
                     {
                         target.SetImageBitmap(bmp);
                         target.Visibility = global::Android.Views.ViewStates.Visible;
+                        onSuccess?.Invoke();
                     }
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                global::Android.Util.Log.Warn("AnnaImage", $"Load failed for {url}: {ex.Message}");
                 _dispatcher.Post(() => onFailed?.Invoke());
             }
             finally
@@ -168,7 +176,12 @@ namespace Anna.Android.Services
                 InSampleSize = inSampleSize,
                 InPreferredConfig = Bitmap.Config.Rgb565
             };
-            return BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, opts);
+            var bmp = BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, opts);
+            if (bmp != null) return bmp;
+
+            // Fallback to default ARGB_8888 if RGB_565 fails on certain formats.
+            var fallbackOpts = new BitmapFactory.Options { InSampleSize = inSampleSize };
+            return BitmapFactory.DecodeByteArray(bytes, 0, bytes.Length, fallbackOpts);
         }
 
         private sealed class BitmapLruCache : LruCache

@@ -768,16 +768,31 @@ namespace Anna.Android
                 if (imgSeg != null)
                 {
                     var token = $"{msg.MessageId}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
+                    var hasText = !string.IsNullOrEmpty(preview);
                     holder.PendingImageToken = token;
-                    holder.Thumb.Tag = null;
-                    holder.Thumb.Visibility = ViewStates.Gone;
+                    if (!hasText)
+                    {
+                        holder.Body.Text = "[圖片載入中...]";
+                        holder.Body.Visibility = ViewStates.Visible;
+                    }
+
                     if (!string.IsNullOrEmpty(imgSeg.Base64Data))
                     {
+                        holder.Thumb.Tag = null;
+                        holder.Thumb.Visibility = ViewStates.Gone;
                         AndroidAppServices.Current.ImageLoader.LoadBase64Into(holder.Thumb, imgSeg.Base64Data, 240);
+                        if (!hasText) holder.Body.Visibility = ViewStates.Gone;
+                    }
+                    else if (!string.IsNullOrEmpty(imgSeg.Url))
+                    {
+                        // Synchronous cache hit avoids flicker on NotifyDataSetChanged!
+                        LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, imgSeg.Url!, hasText, allowRefresh: true);
                     }
                     else
                     {
-                        _ = BindImageAsync(holder, msg, imgSeg, token);
+                        holder.Thumb.Tag = null;
+                        holder.Thumb.Visibility = ViewStates.Gone;
+                        _ = BindImageAsync(holder, msg, imgSeg, token, hasText);
                     }
                 }
                 else
@@ -790,49 +805,80 @@ namespace Anna.Android
                 return holder.Container;
             }
 
-            private async System.Threading.Tasks.Task BindImageAsync(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token)
+            private void LoadUrlWithRefreshFallback(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token, string? urlToLoad, bool hasText, bool allowRefresh)
             {
-                var resolved = await _vm.ResolveImageUrlAsync(imgSeg).ConfigureAwait(false);
                 if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
 
-                void LoadOrRefresh(string? urlToLoad, bool allowRefresh)
+                if (string.IsNullOrEmpty(urlToLoad))
                 {
-                    if (string.IsNullOrEmpty(urlToLoad))
+                    if (!allowRefresh)
                     {
+                        holder.Thumb.Visibility = ViewStates.Gone;
+                        if (!hasText)
+                        {
+                            holder.Body.Text = "[圖片載入失敗]";
+                            holder.Body.Visibility = ViewStates.Visible;
+                        }
+                        return;
+                    }
+                    _ = System.Threading.Tasks.Task.Run(async () =>
+                    {
+                        var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
+                        if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
+                        ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, refreshed, hasText, false));
+                    });
+                    return;
+                }
+
+                AndroidAppServices.Current.ImageLoader.LoadInto(
+                    holder.Thumb,
+                    urlToLoad,
+                    240,
+                    onFailed: () =>
+                    {
+                        if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
                         if (!allowRefresh)
                         {
                             holder.Thumb.Visibility = ViewStates.Gone;
+                            if (!hasText)
+                            {
+                                holder.Body.Text = "[圖片載入失敗]";
+                                holder.Body.Visibility = ViewStates.Visible;
+                            }
                             return;
                         }
                         _ = System.Threading.Tasks.Task.Run(async () =>
                         {
                             var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
-                            if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
-                            ((Activity)_ctx).RunOnUiThread(() => LoadOrRefresh(refreshed, false));
-                        });
-                        return;
-                    }
-
-                    AndroidAppServices.Current.ImageLoader.LoadInto(holder.Thumb, urlToLoad, 240, () =>
-                    {
-                        if (!allowRefresh || !string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
-                        _ = System.Threading.Tasks.Task.Run(async () =>
-                        {
-                            var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
                             if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) || string.IsNullOrEmpty(refreshed) || string.Equals(refreshed, urlToLoad, StringComparison.Ordinal))
+                            {
+                                ((Activity)_ctx).RunOnUiThread(() =>
+                                {
+                                    if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText)
+                                    {
+                                        holder.Body.Text = "[圖片載入失敗]";
+                                        holder.Body.Visibility = ViewStates.Visible;
+                                    }
+                                });
                                 return;
-                            ((Activity)_ctx).RunOnUiThread(() => LoadOrRefresh(refreshed, false));
+                            }
+                            ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, refreshed, hasText, false));
                         });
-                    });
-                }
-
-                ((Activity)_ctx).RunOnUiThread(() =>
-                {
-                    if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal))
+                    },
+                    onSuccess: () =>
                     {
-                        LoadOrRefresh(resolved, true);
-                    }
-                });
+                        if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText)
+                        {
+                            holder.Body.Visibility = ViewStates.Gone;
+                        }
+                    });
+            }
+
+            private async System.Threading.Tasks.Task BindImageAsync(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token, bool hasText)
+            {
+                var resolved = await _vm.ResolveImageUrlAsync(imgSeg).ConfigureAwait(false);
+                if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
+                ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, resolved, hasText, true));
             }
 
             private Holder CreateHolder()
