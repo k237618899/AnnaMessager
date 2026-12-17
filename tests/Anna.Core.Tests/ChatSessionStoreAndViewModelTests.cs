@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Anna.Core.Abstractions;
 using Anna.Core.Backends.Common;
@@ -237,6 +238,69 @@ namespace Anna.Core.Tests
             Assert.Empty(store.GetConversationsSnapshot());
             Assert.Empty(store.GetContactsSnapshot());
             Assert.Empty(store.GetMessagesSnapshot(new ConversationKey(ConversationType.Private, "555")));
+        }
+
+        [Fact]
+        public async Task ChatSessionStore_DualTeamsBridge_RoutesMessagesAndClearsWhenDisabled()
+        {
+            var qqSent = 0;
+            var teamsSent = 0;
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var echo = req["echo"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "get_login_info") return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"user_id\":10001,\"nickname\":\"QQMe\"}}}}";
+                if (action == "get_friends_with_category") return $"{{\"status\":\"failed\",\"retcode\":1404,\"echo\":\"{echo}\",\"data\":null}}";
+                if (action == "get_friend_list")
+                {
+                    // Distinguish primary vs teams by call order or return same dummy friend
+                    return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[{{\"user_id\":777,\"nickname\":\"Colleague\"}}]}}";
+                }
+                if (action == "send_private_msg")
+                {
+                    var uid = req["params"]?["user_id"]?.Value<long>() ?? 0;
+                    if (uid == 777) teamsSent++;
+                    else qqSent++;
+                    return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"message_id\":99}}}}";
+                }
+                return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[]}}";
+            };
+
+            var settings = new InMemorySettingsStore();
+            using var store = new ChatSessionStore(new ChatBackendFactory(wsFactory, new FakeHttpTransport()), new InMemoryChatRepository(), null, settings);
+            await store.ConnectAndSyncAsync(new ServerProfile
+            {
+                Protocol = BackendProtocol.OneBot11,
+                ServerUrl = "ws://127.0.0.1:3001",
+                HeartbeatTimeoutSeconds = 0
+            });
+
+            store.ApplyPreferences(new AppPreferences
+            {
+                EnableTeamsBridge = true,
+                TeamsBridgeUrl = "ws://127.0.0.1:11491"
+            });
+            await store.RefreshTeamsAsync();
+
+            var teamsContact = store.GetContactsSnapshot().FirstOrDefault(c => c.UserId == "teams:777");
+            Assert.NotNull(teamsContact);
+            Assert.Equal("Teams", teamsContact.CategoryName);
+
+            var conv = store.GetOrCreateConversation(new ConversationKey(ConversationType.Private, "teams:777"), "[Teams] Colleague");
+            await store.SendMessageAsync(conv.Key, new System.Collections.Generic.List<UnifiedSegment> { new TextSegment { Text = "hi teams" } });
+            Assert.Equal(1, teamsSent);
+            Assert.Equal(0, qqSent);
+
+            // Disable Teams toggle -> Teams contacts and conversations should disappear cleanly
+            store.ApplyPreferences(new AppPreferences { EnableTeamsBridge = false, TeamsBridgeUrl = "ws://127.0.0.1:11491" });
+            for (var i = 0; i < 20 && store.GetContactsSnapshot().Any(c => c.UserId == "teams:777"); i++)
+            {
+                await Task.Delay(25);
+            }
+            Assert.DoesNotContain(store.GetContactsSnapshot(), c => c.UserId == "teams:777");
+            Assert.DoesNotContain(store.GetConversationsSnapshot(), c => c.Key.PeerId == "teams:777");
         }
     }
 }

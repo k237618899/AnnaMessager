@@ -36,6 +36,9 @@ namespace Anna.Android
         private CheckBox _enterSendCb = null!;
         private CheckBox _notifyCb = null!;
         private CheckBox _muteGroupsCb = null!;
+        private CheckBox _teamsEnableCb = null!;
+        private EditText _teamsUrlEdit = null!;
+        private EditText _teamsTokenEdit = null!;
 
         private ConversationAdapter _chatAdapter = null!;
         private ContactAdapter _contactAdapter = null!;
@@ -220,11 +223,49 @@ namespace Anna.Android
             _enterSendCb = MakeCheckBox("Enter To Send", v => _vm.Settings.EnterToSend = v);
             _notifyCb = MakeCheckBox("Notifications", v => _vm.Settings.EnableNotifications = v);
             _muteGroupsCb = MakeCheckBox("Mute All Groups by Default", v => _vm.Settings.MuteAllGroupsByDefault = v);
+            _teamsEnableCb = MakeCheckBox("Enable Teams Bridge (Dual IM)", v => _vm.Settings.EnableTeamsBridge = v);
             settingsInner.AddView(_autoLoginCb);
             settingsInner.AddView(_lowBwCb);
             settingsInner.AddView(_enterSendCb);
             settingsInner.AddView(_notifyCb);
             settingsInner.AddView(_muteGroupsCb);
+            settingsInner.AddView(_teamsEnableCb);
+
+            var teamsUrlLbl = new TextView(this) { Text = "Teams Bridge WS URL" };
+            teamsUrlLbl.SetTextSize(ComplexUnitType.Dip, 12f);
+            teamsUrlLbl.SetPadding(0, Dp(6), 0, Dp(2));
+            settingsInner.AddView(teamsUrlLbl);
+
+            _teamsUrlEdit = new EditText(this)
+            {
+                Hint = "ws://server-ip:11491",
+                Focusable = true,
+                FocusableInTouchMode = true
+            };
+            _teamsUrlEdit.SetTextSize(ComplexUnitType.Dip, 13.5f);
+            _teamsUrlEdit.SetSingleLine(true);
+            _teamsUrlEdit.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
+            _teamsUrlEdit.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
+            _teamsUrlEdit.TextChanged += (_, __) => { if (!_syncingPrefs) _vm.Settings.TeamsBridgeUrl = _teamsUrlEdit.Text ?? string.Empty; };
+            settingsInner.AddView(_teamsUrlEdit);
+
+            var teamsTokLbl = new TextView(this) { Text = "Teams Bridge Token" };
+            teamsTokLbl.SetTextSize(ComplexUnitType.Dip, 12f);
+            teamsTokLbl.SetPadding(0, Dp(6), 0, Dp(2));
+            settingsInner.AddView(teamsTokLbl);
+
+            _teamsTokenEdit = new EditText(this)
+            {
+                Hint = "Optional token",
+                Focusable = true,
+                FocusableInTouchMode = true
+            };
+            _teamsTokenEdit.SetTextSize(ComplexUnitType.Dip, 13.5f);
+            _teamsTokenEdit.SetSingleLine(true);
+            _teamsTokenEdit.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
+            _teamsTokenEdit.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
+            _teamsTokenEdit.TextChanged += (_, __) => { if (!_syncingPrefs) _vm.Settings.TeamsBridgeToken = _teamsTokenEdit.Text ?? string.Empty; };
+            settingsInner.AddView(_teamsTokenEdit);
 
             var saveBtn = new Button(this) { Text = "Save Preferences", Focusable = true };
             saveBtn.SetTextSize(ComplexUnitType.Dip, 14f);
@@ -434,6 +475,9 @@ namespace Anna.Android
                 _enterSendCb.Checked = _vm.Settings.EnterToSend;
                 _notifyCb.Checked = _vm.Settings.EnableNotifications;
                 _muteGroupsCb.Checked = _vm.Settings.MuteAllGroupsByDefault;
+                _teamsEnableCb.Checked = _vm.Settings.EnableTeamsBridge;
+                _teamsUrlEdit.Text = _vm.Settings.TeamsBridgeUrl;
+                _teamsTokenEdit.Text = _vm.Settings.TeamsBridgeToken;
                 RefreshSelfAvatar();
             }
             finally

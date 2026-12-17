@@ -15,6 +15,7 @@ namespace Anna.Core.State
     {
         private const int MaxStoredMessagesPerChat = 300;
         private const int StoredMessagesTrimTarget = 240;
+        private const string TeamsPeerPrefix = "teams:";
 
         private readonly IChatBackendFactory _backendFactory;
         private readonly IChatRepository _repository;
@@ -37,8 +38,14 @@ namespace Anna.Core.State
         };
 
         private IChatBackend _backend;
+        private IChatBackend _teamsBackend;
         private readonly SemaphoreSlim _resumeLock = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _teamsLock = new SemaphoreSlim(1, 1);
         private string _loadedAccountScope;
+        private string _activeTeamsConfigKey = string.Empty;
+        private bool _enableTeamsBridge;
+        private string _teamsBridgeUrl = string.Empty;
+        private string _teamsBridgeToken = string.Empty;
         private bool _enableNotifications = true;
         private bool _muteAllGroupsByDefault;
         private volatile bool _isInBackground;
@@ -90,6 +97,9 @@ namespace Anna.Core.State
                 _enableNotifications = preferences.EnableNotifications;
                 var newlyEnabledMuteGroups = !_muteAllGroupsByDefault && preferences.MuteAllGroupsByDefault;
                 _muteAllGroupsByDefault = preferences.MuteAllGroupsByDefault;
+                _enableTeamsBridge = preferences.EnableTeamsBridge;
+                _teamsBridgeUrl = (preferences.TeamsBridgeUrl ?? string.Empty).Trim();
+                _teamsBridgeToken = (preferences.TeamsBridgeToken ?? string.Empty).Trim();
                 if (newlyEnabledMuteGroups)
                 {
                     foreach (var conv in _conversations.Values)
@@ -110,6 +120,7 @@ namespace Anna.Core.State
             }
 
             PreferencesApplied?.Invoke(this, preferences);
+            _ = ReconcileTeamsBridgeAsync();
         }
 
         public async Task RefreshSelfProfileAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -330,9 +341,14 @@ namespace Anna.Core.State
                 if (local != null) return local;
             }
 
-            var backend = _backend;
+            var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null || string.IsNullOrEmpty(messageId)) return null;
-            return await backend.GetMessageAsync(key, messageId, cancellationToken).ConfigureAwait(false);
+            var resolved = await backend.GetMessageAsync(targetKey, messageId, cancellationToken).ConfigureAwait(false);
+            if (resolved != null && IsTeamsKey(key))
+            {
+                resolved.Conversation = ToTeamsKey(resolved.Conversation);
+            }
+            return resolved;
         }
 
         public IList<ContactInfo> GetContactsSnapshot()
@@ -385,10 +401,16 @@ namespace Anna.Core.State
 
             lock (_syncRoot)
             {
-                _contactsById.Clear();
+                foreach (var k in _contactsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _contactsById.Remove(k);
+                }
                 foreach (var f in friends) _contactsById[f.UserId] = f;
 
-                _groupsById.Clear();
+                foreach (var k in _groupsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _groupsById.Remove(k);
+                }
                 foreach (var g in groups) _groupsById[g.GroupId] = g;
 
                 foreach (var conv in _conversations.Values)
@@ -473,15 +495,19 @@ namespace Anna.Core.State
                 MergeMessages(key, cached);
             }
 
-            var backend = _backend;
+            var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null || !backend.Capabilities.SupportsRemoteHistory)
             {
                 return new HistoryPage { Messages = cached, HasMore = false };
             }
 
-            var page = await backend.GetHistoryAsync(key, cursor, count, cancellationToken).ConfigureAwait(false);
+            var page = await backend.GetHistoryAsync(targetKey, cursor, count, cancellationToken).ConfigureAwait(false);
             if (page.Messages.Count > 0)
             {
+                if (IsTeamsKey(key))
+                {
+                    foreach (var m in page.Messages) m.Conversation = key;
+                }
                 MergeMessages(key, page.Messages);
                 await PersistMessagesAsync(key).ConfigureAwait(false);
             }
@@ -516,14 +542,14 @@ namespace Anna.Core.State
             MessageAdded?.Invoke(this, optimistic);
             ConversationsChanged?.Invoke(this, EventArgs.Empty);
 
-            var backend = _backend;
+            var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null)
             {
                 optimistic.SendState = MessageSendState.Failed;
                 return optimistic;
             }
 
-            var result = await backend.SendMessageAsync(key, segments, cancellationToken).ConfigureAwait(false);
+            var result = await backend.SendMessageAsync(targetKey, segments, cancellationToken).ConfigureAwait(false);
             if (result.Success)
             {
                 var duplicateRemoved = false;
@@ -636,10 +662,10 @@ namespace Anna.Core.State
 
         public async Task<bool> RecallMessageAsync(ConversationKey key, string messageId, CancellationToken cancellationToken = default(CancellationToken))
         {
-            var backend = _backend;
+            var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null || !backend.Capabilities.SupportsRecallMessage) return false;
 
-            var ok = await backend.RecallMessageAsync(key, messageId, cancellationToken).ConfigureAwait(false);
+            var ok = await backend.RecallMessageAsync(targetKey, messageId, cancellationToken).ConfigureAwait(false);
             if (ok)
             {
                 ApplyMessageRecall(new MessageRecalledNotice
@@ -982,9 +1008,207 @@ namespace Anna.Core.State
             return !string.IsNullOrEmpty(senderFallback) ? senderFallback : key.PeerId;
         }
 
+        private static bool IsTeamsKey(ConversationKey key)
+            => !string.IsNullOrEmpty(key.PeerId) && key.PeerId.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal);
+
+        private static ConversationKey ToTeamsKey(ConversationKey raw)
+            => IsTeamsKey(raw) ? raw : new ConversationKey(raw.Type, TeamsPeerPrefix + raw.PeerId);
+
+        private static ConversationKey FromTeamsKey(ConversationKey key)
+            => IsTeamsKey(key) ? new ConversationKey(key.Type, key.PeerId.Substring(TeamsPeerPrefix.Length)) : key;
+
+        private IChatBackend ResolveBackendFor(ConversationKey key, out ConversationKey targetKey)
+        {
+            if (IsTeamsKey(key))
+            {
+                targetKey = FromTeamsKey(key);
+                return _teamsBackend;
+            }
+            targetKey = key;
+            return _backend;
+        }
+
+        public Task RefreshTeamsAsync(CancellationToken cancellationToken = default(CancellationToken))
+            => ReconcileTeamsBridgeAsync(forceRefresh: true, cancellationToken: cancellationToken);
+
+        private async Task ReconcileTeamsBridgeAsync(bool forceRefresh = false, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (_disposed) return;
+            await _teamsLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_disposed) return;
+                if (!_enableTeamsBridge || string.IsNullOrWhiteSpace(_teamsBridgeUrl))
+                {
+                    await DisconnectTeamsAsync().ConfigureAwait(false);
+                    RemoveTeamsEntries();
+                    _activeTeamsConfigKey = string.Empty;
+                    return;
+                }
+
+                var desiredKey = $"{_teamsBridgeUrl}|{_teamsBridgeToken}";
+                if (_teamsBackend == null || !string.Equals(_activeTeamsConfigKey, desiredKey, StringComparison.Ordinal))
+                {
+                    await DisconnectTeamsAsync().ConfigureAwait(false);
+                    RemoveTeamsEntries();
+                    var profile = new ServerProfile
+                    {
+                        Protocol = BackendProtocol.OneBot11,
+                        ServerUrl = _teamsBridgeUrl,
+                        AccessToken = _teamsBridgeToken,
+                        HeartbeatTimeoutSeconds = 0
+                    };
+                    var teams = _backendFactory.Create(BackendProtocol.OneBot11);
+                    teams.MessageReceived += OnTeamsMessageReceived;
+                    _teamsBackend = teams;
+                    _activeTeamsConfigKey = desiredKey;
+                    try
+                    {
+                        await teams.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
+                        await SyncTeamsDirectoryAndChatsAsync(teams, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+                else if (forceRefresh && _teamsBackend != null)
+                {
+                    try
+                    {
+                        await SyncTeamsDirectoryAndChatsAsync(_teamsBackend, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                _teamsLock.Release();
+            }
+        }
+
+        private async Task DisconnectTeamsAsync()
+        {
+            var teams = _teamsBackend;
+            _teamsBackend = null;
+            if (teams != null)
+            {
+                teams.MessageReceived -= OnTeamsMessageReceived;
+                try { await teams.DisconnectAsync().ConfigureAwait(false); } catch { }
+                try { teams.Dispose(); } catch { }
+            }
+        }
+
+        private void RemoveTeamsEntries()
+        {
+            var changed = false;
+            lock (_syncRoot)
+            {
+                foreach (var k in _conversations.Keys.Where(IsTeamsKey).ToList())
+                {
+                    _conversations.Remove(k);
+                    _messagesByChat.Remove(k);
+                    _messageIdsByChat.Remove(k);
+                    changed = true;
+                }
+                foreach (var k in _contactsById.Keys.Where(id => id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _contactsById.Remove(k);
+                    changed = true;
+                }
+                foreach (var k in _groupsById.Keys.Where(id => id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _groupsById.Remove(k);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                DirectoryUpdated?.Invoke(this, EventArgs.Empty);
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private async Task SyncTeamsDirectoryAndChatsAsync(IChatBackend teams, CancellationToken cancellationToken)
+        {
+            var friends = await teams.GetFriendsAsync(false, cancellationToken).ConfigureAwait(false);
+            var groups = await teams.GetGroupsAsync(false, cancellationToken).ConfigureAwait(false);
+            var recents = await teams.GetRecentConversationsAsync(50, cancellationToken).ConfigureAwait(false);
+
+            lock (_syncRoot)
+            {
+                foreach (var k in _contactsById.Keys.Where(id => id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _contactsById.Remove(k);
+                }
+                foreach (var f in friends)
+                {
+                    var uid = TeamsPeerPrefix + f.UserId;
+                    _contactsById[uid] = new ContactInfo
+                    {
+                        UserId = uid,
+                        Nickname = f.Nickname,
+                        Remark = string.IsNullOrEmpty(f.Remark) ? "[Teams] " + f.Nickname : "[Teams] " + f.Remark,
+                        CategoryName = "Teams",
+                        CategoryOrder = 999
+                    };
+                }
+
+                foreach (var k in _groupsById.Keys.Where(id => id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                {
+                    _groupsById.Remove(k);
+                }
+                foreach (var g in groups)
+                {
+                    var gid = TeamsPeerPrefix + g.GroupId;
+                    _groupsById[gid] = new GroupInfo
+                    {
+                        GroupId = gid,
+                        Name = "[Teams] " + g.Name
+                    };
+                }
+
+                foreach (var r in recents)
+                {
+                    var tKey = ToTeamsKey(r.Key);
+                    var title = string.IsNullOrWhiteSpace(r.Title) ? tKey.PeerId : r.Title;
+                    if (!title.StartsWith("[Teams]", StringComparison.Ordinal)) title = "[Teams] " + title;
+                    if (!_conversations.TryGetValue(tKey, out var existing))
+                    {
+                        r.Key = tKey;
+                        r.Title = title;
+                        r.AvatarUrl = string.Empty;
+                        r.SuppressNotifications = true;
+                        r.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(r.LastMessagePreview);
+                        _conversations[tKey] = r;
+                    }
+                    else
+                    {
+                        existing.Title = title;
+                        if (r.LastMessageTime > existing.LastMessageTime)
+                        {
+                            existing.LastMessageTime = r.LastMessageTime;
+                            existing.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(r.LastMessagePreview);
+                        }
+                    }
+                }
+            }
+
+            DirectoryUpdated?.Invoke(this, EventArgs.Empty);
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void OnTeamsMessageReceived(object sender, UnifiedMessage message)
+        {
+            if (message == null) return;
+            message.Conversation = ToTeamsKey(message.Conversation);
+            OnBackendMessageReceived(sender, message);
+        }
+
         private static string BuildAvatarUrl(ConversationKey key)
         {
-            if (string.IsNullOrEmpty(key.PeerId)) return string.Empty;
+            if (string.IsNullOrEmpty(key.PeerId) || IsTeamsKey(key)) return string.Empty;
             return key.Type == ConversationType.Group
                 ? $"https://p.qlogo.cn/gh/{key.PeerId}/{key.PeerId}/100"
                 : $"https://q1.qlogo.cn/g?b=qq&nk={key.PeerId}&s=100";
@@ -992,11 +1216,11 @@ namespace Anna.Core.State
 
         private async Task MarkRemoteReadSafeAsync(ConversationSummary summary)
         {
-            var backend = _backend;
+            var backend = ResolveBackendFor(summary.Key, out var targetKey);
             if (backend == null || !backend.Capabilities.SupportsMarkAsRead) return;
             try
             {
-                await backend.MarkAsReadAsync(summary.Key, summary.LastMessageId).ConfigureAwait(false);
+                await backend.MarkAsReadAsync(targetKey, summary.LastMessageId).ConfigureAwait(false);
             }
             catch
             {
@@ -1080,6 +1304,7 @@ namespace Anna.Core.State
             try { _persistTimer.Dispose(); } catch { }
             try { FlushPendingPersistenceAsync().GetAwaiter().GetResult(); } catch { }
             try { DisconnectAsync().GetAwaiter().GetResult(); } catch { }
+            try { DisconnectTeamsAsync().GetAwaiter().GetResult(); } catch { }
         }
     }
 }

@@ -507,6 +507,17 @@
                         Header="FFmpeg 媒體轉碼代理 (可選)"
                         PlaceholderText="http://伺服器IP:11495"
                         Text="{Binding Settings.MediaTranscodeProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ToggleSwitch Margin="0,12,0,0" Header="同時啟用 Microsoft Teams 橋接" IsOn="{Binding Settings.EnableTeamsBridge, Mode=TwoWay}" />
+                    <TextBox
+                        Margin="0,6,0,0"
+                        Header="Teams Bridge 位址 (OneBot11 WS)"
+                        PlaceholderText="ws://伺服器IP:11491"
+                        Text="{Binding Settings.TeamsBridgeUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox
+                        Margin="0,6,0,0"
+                        Header="Teams Bridge Token (可選)"
+                        PlaceholderText="BRIDGE_TOKEN"
+                        Text="{Binding Settings.TeamsBridgeToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <Button
                         Margin="0,16,0,0"
                         HorizontalAlignment="Stretch"

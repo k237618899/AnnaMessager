@@ -170,6 +170,7 @@ namespace Anna.Core.ViewModels
             try { await _store.RefreshSelfProfileAsync(); } catch { }
             await _store.RefreshDirectoryAsync();
             await _store.RefreshRecentConversationsAsync();
+            await _store.RefreshTeamsAsync();
         }
 
         public async Task LogoutAsync()
@@ -535,6 +536,24 @@ namespace Anna.Core.ViewModels
             set { _preferences.MediaTranscodeProxyUrl = (value ?? string.Empty).Trim().TrimEnd('/'); OnPropertyChanged(); }
         }
 
+        public bool EnableTeamsBridge
+        {
+            get => _preferences.EnableTeamsBridge;
+            set { _preferences.EnableTeamsBridge = value; OnPropertyChanged(); }
+        }
+
+        public string TeamsBridgeUrl
+        {
+            get => _preferences.TeamsBridgeUrl;
+            set { _preferences.TeamsBridgeUrl = (value ?? string.Empty).Trim(); OnPropertyChanged(); }
+        }
+
+        public string TeamsBridgeToken
+        {
+            get => _preferences.TeamsBridgeToken;
+            set { _preferences.TeamsBridgeToken = (value ?? string.Empty).Trim(); OnPropertyChanged(); }
+        }
+
         public AsyncRelayCommand SaveCommand { get; }
 
         public async Task LoadAsync()
@@ -551,6 +570,9 @@ namespace Anna.Core.ViewModels
                 OnPropertyChanged(nameof(KeepBackgroundConnection));
                 OnPropertyChanged(nameof(FontScalePercent));
                 OnPropertyChanged(nameof(MediaTranscodeProxyUrl));
+                OnPropertyChanged(nameof(EnableTeamsBridge));
+                OnPropertyChanged(nameof(TeamsBridgeUrl));
+                OnPropertyChanged(nameof(TeamsBridgeToken));
                 _store?.ApplyPreferences(_preferences);
             });
         }

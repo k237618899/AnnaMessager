@@ -35,6 +35,9 @@ namespace Anna.Core.Abstractions
         public int FontScalePercent { get; set; } = 100;
         public string MediaTranscodeProxyUrl { get; set; } = string.Empty;
         public string LastAccountId { get; set; } = string.Empty;
+        public bool EnableTeamsBridge { get; set; }
+        public string TeamsBridgeUrl { get; set; } = string.Empty;
+        public string TeamsBridgeToken { get; set; } = string.Empty;
     }
 
     public interface ISettingsStore
