@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""
+Lightweight OneBot v11 WebSocket bridge for Microsoft Teams via Power Automate + OneDrive.
+
+Reads /AnnaTeamsBridge/chats.json and /AnnaTeamsBridge/msgs/*.json (via rclone or local mount),
+exposes a standard OneBot v11 WebSocket server for AnnaMessagerNext (WP10M / Android / Desktop),
+and writes outgoing messages to /AnnaTeamsBridge/outbox/*.json for Power Automate to send.
+"""
+
+import asyncio
+import hashlib
+import html
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+try:
+    import websockets
+except ImportError:
+    print("Missing dependency: pip install websockets", file=sys.stderr)
+    sys.exit(1)
+
+logging.basicConfig(
+    level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+log = logging.getLogger("teams-bridge")
+
+HOST = os.environ.get("BRIDGE_HOST", "0.0.0.0")
+PORT = int(os.environ.get("BRIDGE_PORT", "11491"))
+ACCESS_TOKEN = os.environ.get("BRIDGE_TOKEN", "")
+SELF_USER_ID = int(os.environ.get("SELF_OB11_ID", "900000001"))
+SELF_EMAIL = os.environ.get("SELF_EMAIL", "").strip().lower()
+SELF_DISPLAY_NAME = os.environ.get("SELF_NAME", "Teams User")
+
+# Storage mode: either RCLONE_REMOTE="onedrive:AnnaTeamsBridge" OR local BRIDGE_DIR="/path/to/AnnaTeamsBridge"
+RCLONE_REMOTE = os.environ.get("RCLONE_REMOTE", "").rstrip("/")
+BRIDGE_DIR = Path(os.environ.get("BRIDGE_DIR", "/opt/teams-bridge/data"))
+POLL_INTERVAL = float(os.environ.get("POLL_INTERVAL_SEC", "5"))
+
+TAG_RE = re.compile(r"<[^>]+>")
+BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+P_CLOSE_RE = re.compile(r"</p\s*>", re.IGNORECASE)
+
+
+def stable_int_id(raw_id: str) -> int:
+    digest = hashlib.sha1(raw_id.encode("utf-8")).hexdigest()[:12]
+    val = int(digest, 16)
+    return val if val > 0 else 1
+
+
+def safe_chat_filename(chat_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "_", chat_id) + ".json"
+
+
+def html_to_text(content: str) -> str:
+    if not content:
+        return ""
+    text = BR_RE.sub("\n", content)
+    text = P_CLOSE_RE.sub("\n", text)
+    text = TAG_RE.sub("", text)
+    text = html.unescape(text)
+    return text.strip()
+
+
+def parse_iso_unix(ts: Optional[str]) -> int:
+    if not ts:
+        return int(time.time())
+    try:
+        from datetime import datetime, timezone
+
+        cleaned = ts.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(cleaned)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp())
+    except Exception:
+        return int(time.time())
+
+
+class StorageBackend:
+    """Abstracts reading/writing JSON files from either rclone remote or local directory."""
+
+    def read_text(self, rel_path: str) -> Optional[str]:
+        if RCLONE_REMOTE:
+            target = f"{RCLONE_REMOTE}/{rel_path.lstrip('/')}"
+            res = subprocess.run(
+                ["rclone", "cat", target],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=20,
+            )
+            if res.returncode == 0:
+                return res.stdout
+            return None
+        path = BRIDGE_DIR / rel_path
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+        return None
+
+    def list_dir(self, rel_dir: str) -> List[str]:
+        if RCLONE_REMOTE:
+            target = f"{RCLONE_REMOTE}/{rel_dir.strip('/')}"
+            res = subprocess.run(
+                ["rclone", "lsf", "--files-only", target],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=20,
+            )
+            if res.returncode == 0:
+                return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+            return []
+        d = BRIDGE_DIR / rel_dir
+        if not d.exists():
+            return []
+        return [p.name for p in d.iterdir() if p.is_file()]
+
+    def write_text(self, rel_path: str, content: str) -> bool:
+        if RCLONE_REMOTE:
+            target = f"{RCLONE_REMOTE}/{rel_path.lstrip('/')}"
+            res = subprocess.run(
+                ["rclone", "rcat", target],
+                input=content,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=20,
+            )
+            if res.returncode != 0:
+                log.warning("rclone rcat failed (%s): %s", target, res.stderr.strip())
+                return False
+            return True
+        path = BRIDGE_DIR / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return True
+
+
+class TeamsState:
+    def __init__(self, storage: StorageBackend) -> None:
+        self.storage = storage
+        self.chats: Dict[str, Dict[str, Any]] = {}
+        self.id_to_chat: Dict[int, str] = {}
+        self.chat_to_id: Dict[str, int] = {}
+        self.chat_titles: Dict[str, str] = {}
+        self.messages_by_chat: Dict[str, List[Dict[str, Any]]] = {}
+        self.seen_msg_ids: Set[str] = set()
+        self.initialized = False
+        self.clients: Set[Any] = set()
+        self.detected_self_aad_id: str = ""
+
+    def _is_self_user(self, user_obj: Optional[Dict[str, Any]]) -> bool:
+        if not user_obj:
+            return False
+        aad_id = (user_obj.get("id") or "").strip().lower()
+        name = (user_obj.get("displayName") or "").strip().lower()
+        if self.detected_self_aad_id and aad_id == self.detected_self_aad_id:
+            return True
+        if SELF_EMAIL and SELF_EMAIL in name:
+            if aad_id:
+                self.detected_self_aad_id = aad_id
+            return True
+        return False
+
+    def _to_ob11_message(self, chat_id: str, chat_type: str, msg: Dict[str, Any]) -> Dict[str, Any]:
+        ob11_chat_id = self.chat_to_id[chat_id]
+        raw_msg_id = str(msg.get("id") or "")
+        msg_int_id = stable_int_id(f"{chat_id}:{raw_msg_id}")
+        user = ((msg.get("from") or {}).get("user")) or {}
+        sender_name = user.get("displayName") or "Teams User"
+        sender_aad = user.get("id") or sender_name
+        is_self = self._is_self_user(user)
+        sender_ob11_id = SELF_USER_ID if is_self else (ob11_chat_id if chat_type == "oneOnOne" else stable_int_id(sender_aad))
+        body_html = (msg.get("body") or {}).get("content") or ""
+        text = html_to_text(body_html)
+        if not text and msg.get("attachments"):
+            text = "[Teams Attachment]"
+        ts = parse_iso_unix(msg.get("createdDateTime"))
+
+        ev: Dict[str, Any] = {
+            "time": ts,
+            "self_id": SELF_USER_ID,
+            "post_type": "message_sent" if is_self else "message",
+            "message_type": "private" if chat_type == "oneOnOne" else "group",
+            "sub_type": "friend" if chat_type == "oneOnOne" else "normal",
+            "message_id": msg_int_id,
+            "user_id": sender_ob11_id,
+            "message": [{"type": "text", "data": {"text": text or "[Empty]"}}],
+            "raw_message": text or "[Empty]",
+            "sender": {
+                "user_id": sender_ob11_id,
+                "nickname": sender_name,
+                "card": sender_name,
+            },
+        }
+        if chat_type != "oneOnOne":
+            ev["group_id"] = ob11_chat_id
+        else:
+            ev["target_id"] = ob11_chat_id
+        return ev
+
+    async def poll_once(self) -> None:
+        raw_chats = self.storage.read_text("chats.json")
+        if not raw_chats:
+            return
+        try:
+            data = json.loads(raw_chats)
+        except Exception as exc:
+            log.warning("Failed parsing chats.json: %s", exc)
+            return
+
+        chat_list = data.get("value") if isinstance(data, dict) else data
+        if not isinstance(chat_list, list):
+            return
+
+        # Also read per-chat message dumps if Flow 1 writes them into /AnnaTeamsBridge/msgs/
+        msg_files = set(self.storage.list_dir("msgs"))
+        new_events: List[Dict[str, Any]] = []
+
+        for c in chat_list:
+            chat_id = c.get("id")
+            if not chat_id:
+                continue
+            chat_type = c.get("chatType") or "group"
+            cid_int = stable_int_id(chat_id)
+            self.chats[chat_id] = c
+            self.chat_to_id[chat_id] = cid_int
+            self.id_to_chat[cid_int] = chat_id
+
+            topic = (c.get("topic") or "").strip()
+            preview = c.get("lastMessagePreview") or {}
+            preview_user = ((preview.get("from") or {}).get("user")) or {}
+            preview_name = preview_user.get("displayName") or ""
+
+            if topic:
+                self.chat_titles[chat_id] = topic
+            elif chat_type == "oneOnOne" and preview_name and not self._is_self_user(preview_user):
+                self.chat_titles[chat_id] = preview_name
+            elif chat_id not in self.chat_titles:
+                self.chat_titles[chat_id] = f"Teams {chat_type}"
+
+            msgs: List[Dict[str, Any]] = []
+            fname = safe_chat_filename(chat_id)
+            if fname in msg_files:
+                raw_m = self.storage.read_text(f"msgs/{fname}")
+                if raw_m:
+                    try:
+                        mdata = json.loads(raw_m)
+                        mvals = mdata.get("value") if isinstance(mdata, dict) else mdata
+                        if isinstance(mvals, list):
+                            msgs = mvals
+                    except Exception:
+                        pass
+
+            if not msgs and preview and preview.get("id"):
+                msgs = [preview]
+
+            # Update title from history if still generic
+            if chat_type == "oneOnOne" and self.chat_titles.get(chat_id, "").startswith("Teams "):
+                for m in msgs:
+                    u = ((m.get("from") or {}).get("user")) or {}
+                    dn = u.get("displayName") or ""
+                    if dn and not self._is_self_user(u):
+                        self.chat_titles[chat_id] = dn
+                        break
+
+            # Sort ascending by createdDateTime
+            msgs_sorted = sorted(msgs, key=lambda m: m.get("createdDateTime") or "")
+            ob_list = []
+            for m in msgs_sorted:
+                mid = str(m.get("id") or "")
+                if not mid:
+                    continue
+                ob = self._to_ob11_message(chat_id, chat_type, m)
+                ob_list.append(ob)
+                key = f"{chat_id}:{mid}"
+                if key not in self.seen_msg_ids:
+                    self.seen_msg_ids.add(key)
+                    if self.initialized and ob.get("post_type") == "message":
+                        new_events.append(ob)
+
+            if ob_list:
+                self.messages_by_chat[chat_id] = ob_list
+
+        self.initialized = True
+        for ev in new_events:
+            await self.broadcast(ev)
+
+    async def broadcast(self, payload: Dict[str, Any]) -> None:
+        if not self.clients:
+            return
+        raw = json.dumps(payload, ensure_ascii=False)
+        dead = []
+        for ws in list(self.clients):
+            try:
+                await ws.send(raw)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.discard(ws)
+
+    def send_outgoing(self, chat_id: str, text: str) -> Tuple[bool, int]:
+        ts_ms = int(time.time() * 1000)
+        fname = f"outbox/msg_{ts_ms}_{stable_int_id(text) % 10000}.json"
+        payload = json.dumps({"chatId": chat_id, "text": text}, ensure_ascii=False)
+        ok = self.storage.write_text(fname, payload)
+        return ok, ts_ms
+
+
+def extract_plain_text(msg_param: Any) -> str:
+    if isinstance(msg_param, str):
+        return msg_param
+    if isinstance(msg_param, list):
+        parts = []
+        for seg in msg_param:
+            if not isinstance(seg, dict):
+                continue
+            stype = seg.get("type")
+            data = seg.get("data") or {}
+            if stype == "text":
+                parts.append(str(data.get("text") or ""))
+            elif stype == "at":
+                parts.append(f"@{data.get('name') or data.get('qq') or ''}")
+        return "".join(parts)
+    return str(msg_param or "")
+
+
+async def handle_ws(websocket: Any, state: TeamsState) -> None:
+    req_path = getattr(websocket, "path", "") or getattr(getattr(websocket, "request", None), "path", "") or ""
+    headers = getattr(websocket, "request_headers", None) or getattr(getattr(websocket, "request", None), "headers", {})
+    auth_header = headers.get("Authorization", "") if headers else ""
+    parsed = urllib.parse.urlparse(req_path)
+    qs = urllib.parse.parse_qs(parsed.query)
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    elif "access_token" in qs:
+        token = qs["access_token"][0]
+
+    if ACCESS_TOKEN and token != ACCESS_TOKEN:
+        await websocket.close(code=1008, reason="Unauthorized")
+        return
+
+    state.clients.add(websocket)
+    log.info("Client connected (%d active)", len(state.clients))
+    await websocket.send(
+        json.dumps(
+            {
+                "time": int(time.time()),
+                "self_id": SELF_USER_ID,
+                "post_type": "meta_event",
+                "meta_event_type": "lifecycle",
+                "sub_type": "connect",
+            }
+        )
+    )
+
+    try:
+        async for raw in websocket:
+            try:
+                req = json.loads(raw)
+            except Exception:
+                continue
+            action = req.get("action")
+            params = req.get("params") or {}
+            echo = req.get("echo")
+
+            data: Any = []
+            retcode = 0
+            status = "ok"
+
+            if action == "get_login_info":
+                data = {"user_id": SELF_USER_ID, "nickname": SELF_DISPLAY_NAME}
+            elif action == "get_friend_list":
+                data = [
+                    {
+                        "user_id": state.chat_to_id[cid],
+                        "nickname": state.chat_titles.get(cid, "Teams Chat"),
+                        "remark": state.chat_titles.get(cid, "Teams Chat"),
+                    }
+                    for cid, c in state.chats.items()
+                    if (c.get("chatType") or "") == "oneOnOne"
+                ]
+            elif action == "get_group_list":
+                data = [
+                    {
+                        "group_id": state.chat_to_id[cid],
+                        "group_name": state.chat_titles.get(cid, "Teams Group"),
+                    }
+                    for cid, c in state.chats.items()
+                    if (c.get("chatType") or "") != "oneOnOne"
+                ]
+            elif action == "get_recent_contact":
+                recents = []
+                for cid, c in state.chats.items():
+                    ctype = c.get("chatType") or "group"
+                    msgs = state.messages_by_chat.get(cid) or []
+                    last_msg = msgs[-1] if msgs else None
+                    recents.append(
+                        {
+                            "chatType": 1 if ctype == "oneOnOne" else 2,
+                            "peerUin": str(state.chat_to_id[cid]),
+                            "peerName": state.chat_titles.get(cid, "Teams"),
+                            "msgTime": last_msg["time"] if last_msg else parse_iso_unix(c.get("lastUpdatedDateTime")),
+                            "lastestMsg": last_msg or {},
+                        }
+                    )
+                data = recents
+            elif action in ("get_friend_msg_history", "get_group_msg_history"):
+                peer_int = int(params.get("user_id") or params.get("group_id") or 0)
+                cid = state.id_to_chat.get(peer_int)
+                data = {"messages": state.messages_by_chat.get(cid, []) if cid else []}
+            elif action in ("send_private_msg", "send_group_msg", "send_msg"):
+                peer_int = int(params.get("user_id") or params.get("group_id") or 0)
+                cid = state.id_to_chat.get(peer_int)
+                text = extract_plain_text(params.get("message"))
+                if not cid or not text:
+                    retcode = 1400
+                    status = "failed"
+                    data = None
+                else:
+                    ok, msg_id = state.send_outgoing(cid, text)
+                    if ok:
+                        data = {"message_id": msg_id}
+                    else:
+                        retcode = 1500
+                        status = "failed"
+                        data = None
+            else:
+                data = {}
+
+            resp = {"status": status, "retcode": retcode, "data": data, "echo": echo}
+            await websocket.send(json.dumps(resp, ensure_ascii=False))
+    except Exception:
+        pass
+    finally:
+        state.clients.discard(websocket)
+        log.info("Client disconnected (%d active)", len(state.clients))
+
+
+async def poll_loop(state: TeamsState) -> None:
+    while True:
+        try:
+            await state.poll_once()
+        except Exception as exc:
+            log.warning("Poll error: %s", exc)
+        await asyncio.sleep(POLL_INTERVAL)
+
+
+async def main() -> None:
+    storage = StorageBackend()
+    state = TeamsState(storage)
+    await state.poll_once()
+    asyncio.create_task(poll_loop(state))
+    log.info("Teams OneBot11 bridge listening on ws://%s:%d (mode=%s)", HOST, PORT, "rclone" if RCLONE_REMOTE else str(BRIDGE_DIR))
+    async with websockets.serve(lambda ws: handle_ws(ws, state), HOST, PORT):
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

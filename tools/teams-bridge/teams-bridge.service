@@ -1,0 +1,21 @@
+[Unit]
+Description=AnnaMessagerNext Microsoft Teams OneBot11 Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/teams-bridge
+Environment="BRIDGE_HOST=0.0.0.0"
+Environment="BRIDGE_PORT=11491"
+Environment="BRIDGE_TOKEN=change-me"
+Environment="SELF_EMAIL=your.name@company.com"
+Environment="SELF_NAME=Your Name"
+Environment="RCLONE_REMOTE=onedrive:AnnaTeamsBridge"
+Environment="POLL_INTERVAL_SEC=5"
+ExecStart=/usr/bin/python3 /opt/teams-bridge/teams_bridge.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
