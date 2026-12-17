@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -33,11 +34,34 @@ namespace Anna.Android
             base.OnCreate(savedInstanceState);
             AndroidAppServices.Initialize(this);
 
+            var manualLogout = Intent?.GetBooleanExtra("manual_logout", false) ?? false;
+            if (!manualLogout)
+            {
+                try
+                {
+                    var prefs = await AndroidAppServices.Current.Storage.GetPreferencesAsync();
+                    if (prefs.AutoLogin)
+                    {
+                        var servers = await AndroidAppServices.Current.Storage.GetServersAsync();
+                        var def = servers.FirstOrDefault(s => s.IsDefault) ?? servers.FirstOrDefault();
+                        if (def != null && !string.IsNullOrWhiteSpace(def.ServerUrl))
+                        {
+                            StartActivity(new Intent(this, typeof(MainActivity)));
+                            Finish();
+                            return;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
             _vm = AndroidAppServices.Current.CreateLoginViewModel(this);
             _vm.PropertyChanged += OnViewModelPropertyChanged;
 
             BuildLayout();
-            await _vm.InitializeAsync();
+            await _vm.InitializeAsync(allowAutoLogin: !manualLogout);
             SyncFromViewModel();
         }
 
@@ -52,13 +76,34 @@ namespace Anna.Android
             root.SetPadding(pad, pad, pad, pad);
             root.SetBackgroundColor(global::Android.Graphics.Color.ParseColor("#F7F8FA"));
 
+            var headerRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            headerRow.SetGravity(GravityFlags.CenterVertical);
+            var annaAvatar = new ImageView(this)
+            {
+                LayoutParameters = new LinearLayout.LayoutParams(Dp(46), Dp(46))
+            };
+            ((LinearLayout.LayoutParams)annaAvatar.LayoutParameters).SetMargins(0, 0, Dp(10), 0);
+            annaAvatar.SetScaleType(ImageView.ScaleType.CenterCrop);
+            annaAvatar.SetImageResource(Resource.Drawable.anna_avatar);
+            headerRow.AddView(annaAvatar);
+
+            var titleCol = new LinearLayout(this) { Orientation = Orientation.Vertical };
             var title = new TextView(this)
             {
-                Text = "AnnaNext (Flip / D-Pad)"
+                Text = "AnnaNext"
             };
-            title.SetTextSize(ComplexUnitType.Dip, 15f);
+            title.SetTextSize(ComplexUnitType.Dip, 17f);
             title.SetTextColor(global::Android.Graphics.Color.ParseColor("#765CA8"));
-            root.AddView(title);
+            var subTitle = new TextView(this)
+            {
+                Text = "OneBot 11 & Milky (Flip / D-Pad)"
+            };
+            subTitle.SetTextSize(ComplexUnitType.Dip, 11.5f);
+            subTitle.SetTextColor(global::Android.Graphics.Color.ParseColor("#666677"));
+            titleCol.AddView(title);
+            titleCol.AddView(subTitle);
+            headerRow.AddView(titleCol);
+            root.AddView(headerRow);
 
             root.AddView(MakeLabel("Protocol"));
             _protocolSpinner = new Spinner(this) { Focusable = true };

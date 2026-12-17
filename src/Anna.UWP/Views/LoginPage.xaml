@@ -16,17 +16,36 @@
                 BorderThickness="1"
                 CornerRadius="8">
                 <StackPanel>
-                    <TextBlock
-                        FontSize="24"
-                        FontWeight="SemiBold"
-                        Foreground="{StaticResource AnnaAccentBrush}"
-                        Text="AnnaNext" />
-                    <TextBlock
-                        Margin="0,4,0,0"
-                        FontSize="13"
-                        Foreground="#666"
-                        Text="OneBot 11 &amp; Milky Client (Windows Phone / Desktop)"
-                        TextWrapping="Wrap" />
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border
+                            Width="60"
+                            Height="60"
+                            Margin="0,0,12,0"
+                            CornerRadius="30"
+                            BorderBrush="{StaticResource AnnaAccentBrush}"
+                            BorderThickness="2">
+                            <Border.Background>
+                                <ImageBrush ImageSource="ms-appx:///Assets/Square150x150Logo.scale-200.png" Stretch="UniformToFill" />
+                            </Border.Background>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock
+                                FontSize="24"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource AnnaAccentBrush}"
+                                Text="AnnaNext" />
+                            <TextBlock
+                                Margin="0,2,0,0"
+                                FontSize="12"
+                                Foreground="#666"
+                                Text="OneBot 11 &amp; Milky Client (WP / Desktop)"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
 
                     <TextBlock Margin="0,14,0,4" FontSize="12" Foreground="#444" Text="Backend Protocol" />
                     <ComboBox

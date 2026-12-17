@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
@@ -137,7 +138,7 @@ namespace Anna.UWP
             }
         }
 
-        protected override void OnLaunched(LaunchActivatedEventArgs e)
+        protected override async void OnLaunched(LaunchActivatedEventArgs e)
         {
             var rootFrame = Window.Current.Content as Frame;
             if (rootFrame == null)
@@ -153,12 +154,35 @@ namespace Anna.UWP
                 Window.Current.VisibilityChanged += OnWindowVisibilityChanged;
 
                 Window.Current.Content = rootFrame;
-                var _ = InitializeBackgroundPreferencesAsync();
             }
 
             if (rootFrame.Content == null)
             {
-                rootFrame.Navigate(typeof(LoginPage), e.Arguments);
+                var startInMain = false;
+                try
+                {
+                    var services = UwpAppServices.Current;
+                    if (services != null)
+                    {
+                        var prefs = await services.Storage.GetPreferencesAsync();
+                        services.SessionStore.ApplyPreferences(prefs);
+                        if (prefs.AutoLogin)
+                        {
+                            var servers = await services.Storage.GetServersAsync();
+                            var def = servers.FirstOrDefault(s => s.IsDefault) ?? servers.FirstOrDefault();
+                            startInMain = def != null && !string.IsNullOrWhiteSpace(def.ServerUrl);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+
+                rootFrame.Navigate(startInMain ? typeof(MainShellPage) : typeof(LoginPage), e.Arguments);
+            }
+            else
+            {
+                var _ = InitializeBackgroundPreferencesAsync();
             }
 
             ConfigureSystemChrome();

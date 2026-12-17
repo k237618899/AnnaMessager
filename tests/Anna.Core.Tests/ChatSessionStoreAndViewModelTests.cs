@@ -1,6 +1,8 @@
 using System.Threading.Tasks;
+using Anna.Core.Abstractions;
 using Anna.Core.Backends.Common;
 using Anna.Core.Domain;
+using Anna.Core.Mvvm;
 using Anna.Core.State;
 using Anna.Core.Tests.Fakes;
 using Anna.Core.ViewModels;
@@ -144,6 +146,42 @@ namespace Anna.Core.Tests
             await store.FlushPendingPersistenceAsync();
             var persisted = await repo.LoadMessagesAsync(new ConversationKey(ConversationType.Group, "901"), 400);
             Assert.Equal(inRam.Count, persisted.Count);
+        }
+
+        [Fact]
+        public async Task LoginViewModel_SaveProfile_UpdatesExistingDefaultServerInsteadOfKeepingOldOne()
+        {
+            var settings = new InMemorySettingsStore();
+            var original = new ServerProfile
+            {
+                Id = "srv-1",
+                Protocol = BackendProtocol.OneBot11,
+                ServerUrl = "ws://old-host:3001",
+                AccessToken = "old-token",
+                IsDefault = true
+            };
+            await settings.SaveServersAsync(new[] { original });
+            await settings.SavePreferencesAsync(new AppPreferences { AutoLogin = true });
+
+            var wsFactory = new FakeWebSocketTransportFactory();
+            using var store = new ChatSessionStore(new ChatBackendFactory(wsFactory, new FakeHttpTransport()), new InMemoryChatRepository(), null, settings);
+            var vm = new LoginViewModel(store, settings, new InlineUiDispatcher());
+
+            await vm.InitializeAsync(allowAutoLogin: false);
+            Assert.Equal("ws://old-host:3001", vm.ServerUrl);
+            Assert.Equal("old-token", vm.AccessToken);
+
+            vm.ServerUrl = "wss://new-host:11490";
+            vm.AccessToken = "new-token";
+            vm.Protocol = BackendProtocol.Milky;
+            await vm.SaveProfileAsync();
+
+            var persisted = await settings.GetServersAsync();
+            Assert.Single(persisted);
+            Assert.Equal("wss://new-host:11490", persisted[0].ServerUrl);
+            Assert.Equal("new-token", persisted[0].AccessToken);
+            Assert.Equal(BackendProtocol.Milky, persisted[0].Protocol);
+            Assert.True(persisted[0].IsDefault);
         }
     }
 }

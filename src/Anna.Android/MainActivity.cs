@@ -58,6 +58,7 @@ namespace Anna.Android
             await _vm.Settings.LoadAsync();
             SyncSettingsUi();
             SwitchTab(0);
+            await _vm.EnsureConnectedOnStartupAsync();
         }
 
         private void BuildLayout()
@@ -482,7 +483,9 @@ namespace Anna.Android
         {
             RunOnUiThread(() =>
             {
-                StartActivity(new Intent(this, typeof(LoginActivity)));
+                var intent = new Intent(this, typeof(LoginActivity));
+                intent.PutExtra("manual_logout", true);
+                StartActivity(intent);
                 Finish();
             });
         }

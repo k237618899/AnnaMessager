@@ -14,8 +14,10 @@ namespace Anna.Core.ViewModels
     public sealed class MainViewModel : ObservableObject, IDisposable
     {
         private readonly ChatSessionStore _store;
+        private readonly ISettingsStore _settingsStore;
         private readonly IUiDispatcher _dispatcher;
         private readonly INavigationService _navigation;
+        private bool _startupConnectAttempted;
 
         private ConnectionState _connectionState;
         private string _connectionStatusText = "Disconnected";
@@ -33,6 +35,7 @@ namespace Anna.Core.ViewModels
             INavigationService navigation = null)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _settingsStore = settings;
             _dispatcher = dispatcher ?? new InlineUiDispatcher();
             _navigation = navigation;
 
@@ -112,6 +115,55 @@ namespace Anna.Core.ViewModels
 
         public AsyncRelayCommand LogoutCommand { get; }
         public AsyncRelayCommand RefreshAllCommand { get; }
+
+        public async Task EnsureConnectedOnStartupAsync()
+        {
+            if (_startupConnectAttempted || _store.ConnectionState == ConnectionState.Connected)
+            {
+                return;
+            }
+            _startupConnectAttempted = true;
+
+            try
+            {
+                await _store.LoadCachedStateAsync().ConfigureAwait(false);
+                if (_settingsStore == null) return;
+
+                var servers = await _settingsStore.GetServersAsync().ConfigureAwait(false);
+                var profile = servers.FirstOrDefault(s => s.IsDefault) ?? servers.FirstOrDefault();
+                if (profile == null || string.IsNullOrWhiteSpace(profile.ServerUrl))
+                {
+                    _navigation?.NavigateToLogin();
+                    return;
+                }
+
+                _dispatcher.Post(() =>
+                {
+                    ConnectionState = ConnectionState.Connecting;
+                    ConnectionStatusText = "Connecting...";
+                    SelfHeaderSubtitle = "Connecting...";
+                });
+
+                try
+                {
+                    await _store.ConnectAndSyncAsync(profile).ConfigureAwait(false);
+                }
+                catch
+                {
+                    await Task.Delay(900).ConfigureAwait(false);
+                    await _store.ConnectAndSyncAsync(profile).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _dispatcher.Post(() =>
+                {
+                    ConnectionState = ConnectionState.Disconnected;
+                    ConnectionStatusText = $"Offline ({ex.Message})";
+                    SelfHeaderSubtitle = "Offline - tap Sync or Exit";
+                });
+            }
+        }
 
         public async Task RefreshAllAsync()
         {

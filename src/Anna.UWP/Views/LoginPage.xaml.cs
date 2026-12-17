@@ -29,7 +29,8 @@ namespace Anna.UWP.Views
             _vm = UwpAppServices.Current.CreateLoginViewModel();
             DataContext = _vm;
 
-            await _vm.InitializeAsync();
+            var allowAutoLogin = !string.Equals(e?.Parameter as string, "manual_logout", StringComparison.Ordinal);
+            await _vm.InitializeAsync(allowAutoLogin);
             SyncFromViewModel();
         }
 

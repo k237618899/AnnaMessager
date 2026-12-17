@@ -691,7 +691,7 @@ namespace Anna.Core.State
             ConversationsChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private async Task LoadCachedStateAsync(CancellationToken ct)
+        public async Task LoadCachedStateAsync(CancellationToken ct = default(CancellationToken))
         {
             var convs = await _repository.LoadConversationsAsync(ct).ConfigureAwait(false);
             var contacts = await _repository.LoadContactsAsync(ct).ConfigureAwait(false);

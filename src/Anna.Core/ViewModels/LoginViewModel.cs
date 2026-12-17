@@ -126,10 +126,24 @@ namespace Anna.Core.ViewModels
         public AsyncRelayCommand ConnectCommand { get; }
         public AsyncRelayCommand SaveProfileCommand { get; }
 
-        public async Task InitializeAsync()
+        public async Task InitializeAsync(bool allowAutoLogin = true)
         {
             var savedServers = await _settings.GetServersAsync();
             var prefs = await _settings.GetPreferencesAsync();
+
+            var defaultServer = savedServers.FirstOrDefault(s => s.IsDefault) ?? savedServers.FirstOrDefault();
+
+            // Apply selected server and preferences synchronously before auto-login check
+            // so ConnectAsync never races against an asynchronous dispatcher Post.
+            AutoLogin = prefs.AutoLogin;
+            if (defaultServer != null)
+            {
+                _selectedServer = defaultServer;
+                Protocol = defaultServer.Protocol;
+                ServerUrl = defaultServer.ServerUrl;
+                EventWebSocketUrl = defaultServer.EventWebSocketUrl ?? string.Empty;
+                AccessToken = defaultServer.AccessToken;
+            }
 
             _dispatcher.Post(() =>
             {
@@ -138,14 +152,12 @@ namespace Anna.Core.ViewModels
                 {
                     Servers.Add(s);
                 }
-
-                AutoLogin = prefs.AutoLogin;
-                SelectedServer = Servers.FirstOrDefault(s => s.IsDefault) ?? Servers.FirstOrDefault();
+                OnPropertyChanged(nameof(SelectedServer));
             });
 
-            if (prefs.AutoLogin && SelectedServer != null && !string.IsNullOrWhiteSpace(SelectedServer.ServerUrl))
+            if (allowAutoLogin && prefs.AutoLogin && defaultServer != null && !string.IsNullOrWhiteSpace(defaultServer.ServerUrl))
             {
-                await ConnectAsync();
+                await ConnectAsync(isAutoRetryAllowed: true);
             }
         }
 
@@ -154,15 +166,37 @@ namespace Anna.Core.ViewModels
             if (string.IsNullOrWhiteSpace(ServerUrl)) return;
 
             var list = (await _settings.GetServersAsync()).ToList();
-            var profile = SelectedServer ?? new ServerProfile();
+            var trimmedUrl = ServerUrl.Trim();
+            var trimmedEventUrl = string.IsNullOrWhiteSpace(EventWebSocketUrl) ? null : EventWebSocketUrl.Trim();
+            var trimmedToken = AccessToken?.Trim() ?? string.Empty;
+
+            var existingIndex = -1;
+            if (SelectedServer != null && !string.IsNullOrEmpty(SelectedServer.Id))
+            {
+                existingIndex = list.FindIndex(s => string.Equals(s.Id, SelectedServer.Id, StringComparison.Ordinal));
+            }
+            if (existingIndex < 0)
+            {
+                existingIndex = list.FindIndex(s => s.IsDefault);
+            }
+
+            var profile = existingIndex >= 0 ? list[existingIndex] : (SelectedServer ?? new ServerProfile());
             profile.Protocol = Protocol;
-            profile.ServerUrl = ServerUrl.Trim();
-            profile.EventWebSocketUrl = string.IsNullOrWhiteSpace(EventWebSocketUrl) ? null : EventWebSocketUrl.Trim();
-            profile.AccessToken = AccessToken?.Trim() ?? string.Empty;
+            profile.ServerUrl = trimmedUrl;
+            profile.EventWebSocketUrl = trimmedEventUrl;
+            profile.AccessToken = trimmedToken;
             profile.IsDefault = true;
 
-            foreach (var item in list) item.IsDefault = false;
-            if (!list.Any(s => s.Id == profile.Id))
+            foreach (var item in list)
+            {
+                item.IsDefault = ReferenceEquals(item, profile) || string.Equals(item.Id, profile.Id, StringComparison.Ordinal);
+            }
+
+            if (existingIndex >= 0)
+            {
+                list[existingIndex] = profile;
+            }
+            else
             {
                 list.Add(profile);
             }
@@ -173,14 +207,21 @@ namespace Anna.Core.ViewModels
             prefs.AutoLogin = AutoLogin;
             await _settings.SavePreferencesAsync(prefs);
 
+            _selectedServer = profile;
             _dispatcher.Post(() =>
             {
-                if (!Servers.Contains(profile)) Servers.Add(profile);
-                SelectedServer = profile;
+                Servers.Clear();
+                foreach (var item in list)
+                {
+                    Servers.Add(item);
+                }
+                OnPropertyChanged(nameof(SelectedServer));
             });
         }
 
-        public async Task ConnectAsync()
+        public Task ConnectAsync() => ConnectAsync(isAutoRetryAllowed: false);
+
+        private async Task ConnectAsync(bool isAutoRetryAllowed)
         {
             if (!CanConnect) return;
 
@@ -199,7 +240,16 @@ namespace Anna.Core.ViewModels
                     AccessToken = AccessToken?.Trim() ?? string.Empty
                 };
 
-                await _store.ConnectAndSyncAsync(profile);
+                try
+                {
+                    await _store.ConnectAndSyncAsync(profile);
+                }
+                catch when (isAutoRetryAllowed)
+                {
+                    await Task.Delay(800);
+                    await _store.ConnectAndSyncAsync(profile);
+                }
+
                 StatusMessage = $"Connected as {_store.SelfProfile?.Nickname ?? _store.SelfProfile?.UserId ?? "User"}";
                 _navigation?.NavigateToMain();
             }

@@ -29,14 +29,14 @@ namespace Anna.UWP.Services
         {
             _dispatcher.Post(() =>
             {
-                _rootFrame.Navigate(typeof(LoginPage));
+                _rootFrame.Navigate(typeof(LoginPage), "manual_logout");
                 _rootFrame.BackStack.Clear();
             });
         }
 
         public void NavigateToServerSettings()
         {
-            _dispatcher.Post(() => _rootFrame.Navigate(typeof(LoginPage)));
+            _dispatcher.Post(() => _rootFrame.Navigate(typeof(LoginPage), "manual_logout"));
         }
 
         public void NavigateToChat(ConversationSummary conversation)

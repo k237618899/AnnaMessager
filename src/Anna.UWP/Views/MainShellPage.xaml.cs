@@ -39,6 +39,7 @@ namespace Anna.UWP.Views
             UwpAppServices.Current.BackgroundController.StatusChanged += OnBackgroundStatusChanged;
             await _vm.Settings.LoadAsync();
             UpdateBackgroundStatusText();
+            await _vm.EnsureConnectedOnStartupAsync();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
