@@ -22,6 +22,9 @@
   - 100% D-Pad 方向鍵與確定鍵操作（支援非觸控硬體裝置），低頻寬保護與外部影音／檔案播放器聯動。
 - **伺服器端輕量 FFmpeg 轉碼代理（`tools/media-proxy`）**：
   - 解決 WP10 無法原生解碼 WebP、HEVC (`hvc1`) 影片及騰訊 SILK 語音的問題，並可限制輸出解析度與碼率（預設寬 640px、24fps、650kbps）節省手機流量。
+- **Microsoft Teams 雙開橋接（`tools/teams-bridge`，可選開關）**：
+  - 免 IT 管理員 Entra App 審批、免 Power Automate Premium 授權，透過 Power Automate 標準免費連接器（`Teams Graph HTTP` ＋個人版 `OneDrive`）與 OCI `teams_bridge.py` 轉接成 OneBot v11 WebSocket。
+  - 支援在設定頁隨時開關，於登入 QQ 的同時在專屬的 `MS-Teams`（翻蓋機為 `5.Tms`）分頁獨立收發公司 Teams 的私聊與群聊訊息（未連線時自動隱藏該分頁）。
 
 ---
 
@@ -44,9 +47,10 @@ AnnaMessagerNext/
 │   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
 │   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
 ├── tests/
-│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 39 項全數通過)
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 42 項全數通過)
 ├── tools/
-│   └── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
+│   ├── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
+│   └── teams-bridge/             # Power Automate + OneDrive Microsoft Teams 橋接服務
 └── docs/
     ├── BUILD_AND_DEPLOY.md       # 建置、簽署與實機部署指南
     └── screenshots/              # README 展示截圖
