@@ -20,6 +20,8 @@ namespace Anna.Android
     [Activity(Label = "AnnaNext", ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class MainActivity : Activity, INavigationService
     {
+        private const int SearchBoxId = 2001;
+        private const int ListViewId = 2002;
         private MainViewModel _vm = null!;
         private ImageView _headerAvatar = null!;
         private TextView _headerTitle = null!;
@@ -83,12 +85,12 @@ namespace Anna.Android
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
             _headerTitle = new TextView(this) { Text = _vm.SelfDisplayName };
-            _headerTitle.SetTextSize(ComplexUnitType.Dip, 12.5f);
+            _headerTitle.SetTextSize(ComplexUnitType.Dip, 14f);
             _headerTitle.SetTextColor(Color.White);
             _headerTitle.SetSingleLine(true);
             _headerTitle.Ellipsize = TextUtils.TruncateAt.End;
             _headerStatus = new TextView(this) { Text = _vm.SelfHeaderSubtitle };
-            _headerStatus.SetTextSize(ComplexUnitType.Dip, 10f);
+            _headerStatus.SetTextSize(ComplexUnitType.Dip, 11.5f);
             _headerStatus.SetTextColor(Color.ParseColor("#E5DCFF"));
             _headerStatus.SetSingleLine(true);
             _headerStatus.Ellipsize = TextUtils.TruncateAt.End;
@@ -113,9 +115,9 @@ namespace Anna.Android
                 {
                     Text = tabLabels[i],
                     Focusable = true,
-                    LayoutParameters = new LinearLayout.LayoutParams(0, Dp(28), 1f)
+                    LayoutParameters = new LinearLayout.LayoutParams(0, Dp(32), 1f)
                 };
-                btn.SetTextSize(ComplexUnitType.Dip, 11f);
+                btn.SetTextSize(ComplexUnitType.Dip, 12.5f);
                 btn.SetAllCaps(false);
                 btn.SetMinWidth(0);
                 btn.SetMinimumWidth(0);
@@ -133,32 +135,44 @@ namespace Anna.Android
             // Search box
             _searchBox = new EditText(this)
             {
+                Id = SearchBoxId,
                 Hint = "Filter...",
                 Focusable = true,
-                FocusableInTouchMode = true
+                FocusableInTouchMode = true,
+                NextFocusDownId = ListViewId
             };
-            _searchBox.SetTextSize(ComplexUnitType.Dip, 12f);
+            _searchBox.SetTextSize(ComplexUnitType.Dip, 14f);
             _searchBox.SetSingleLine(true);
             _searchBox.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
-            _searchBox.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
+            _searchBox.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
             _searchBox.TextChanged += (_, __) => ApplySearchQuery(_searchBox.Text ?? string.Empty);
             root.AddView(_searchBox);
 
             // Native ListView (ideal for D-Pad navigation)
             _listView = new ListView(this)
             {
+                Id = ListViewId,
                 Focusable = true,
+                NextFocusUpId = SearchBoxId,
                 LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
             };
-            _listView.SetSelector(Resource.Drawable.dpad_focus_bg);
+            _listView.SetDrawSelectorOnTop(true);
+            _listView.SetSelector(Resource.Drawable.dpad_list_selector);
             _listView.DividerHeight = 1;
+            _listView.FocusChange += (_, e) =>
+            {
+                if (e.HasFocus && _listView.SelectedItemPosition < 0 && _listView.Count > 0)
+                {
+                    _listView.SetSelection(0);
+                }
+            };
             _listView.ItemClick += OnListItemClick;
             _listView.ItemLongClick += OnListItemLongClick;
             root.AddView(_listView);
 
-            _chatAdapter = new ConversationAdapter(this, _vm.ChatList.Conversations);
-            _contactAdapter = new ContactAdapter(this, _vm.Contacts.Entries);
-            _groupAdapter = new GroupAdapter(this, _vm.Groups.Groups);
+            _chatAdapter = new ConversationAdapter(this, _vm.ChatList.Conversations, () => _vm.Settings.LowBandwidthMode);
+            _contactAdapter = new ContactAdapter(this, _vm.Contacts.Entries, () => _vm.Settings.LowBandwidthMode);
+            _groupAdapter = new GroupAdapter(this, _vm.Groups.Groups, () => _vm.Settings.LowBandwidthMode);
 
             // Empty-state hint when backend has no recent contacts API
             _noRecentsPane = new LinearLayout(this)
@@ -173,10 +187,10 @@ namespace Anna.Android
                 Text = "No recent chats synced from server.\nPress 2 (Friends) or 3 (Groups) to start.",
                 Gravity = GravityFlags.Center
             };
-            hintTv.SetTextSize(ComplexUnitType.Dip, 11.5f);
+            hintTv.SetTextSize(ComplexUnitType.Dip, 13.5f);
             hintTv.SetTextColor(Color.ParseColor("#666677"));
             var goFriendsBtn = new Button(this) { Text = "Go to Friends (2)", Focusable = true };
-            goFriendsBtn.SetTextSize(ComplexUnitType.Dip, 11.5f);
+            goFriendsBtn.SetTextSize(ComplexUnitType.Dip, 13.5f);
             goFriendsBtn.SetAllCaps(false);
             goFriendsBtn.SetMinHeight(0);
             goFriendsBtn.SetMinimumHeight(0);
@@ -212,7 +226,7 @@ namespace Anna.Android
             settingsInner.AddView(_muteGroupsCb);
 
             var saveBtn = new Button(this) { Text = "Save Preferences", Focusable = true };
-            saveBtn.SetTextSize(ComplexUnitType.Dip, 12f);
+            saveBtn.SetTextSize(ComplexUnitType.Dip, 14f);
             saveBtn.SetAllCaps(false);
             saveBtn.SetMinHeight(0);
             saveBtn.SetMinimumHeight(0);
@@ -241,7 +255,7 @@ namespace Anna.Android
                 Text = text,
                 Focusable = true
             };
-            b.SetTextSize(ComplexUnitType.Dip, 10f);
+            b.SetTextSize(ComplexUnitType.Dip, 11.5f);
             b.SetAllCaps(false);
             b.SetMinWidth(0);
             b.SetMinimumWidth(0);
@@ -260,7 +274,7 @@ namespace Anna.Android
         private CheckBox MakeCheckBox(string label, Action<bool> setter)
         {
             var cb = new CheckBox(this) { Text = label, Focusable = true };
-            cb.SetTextSize(ComplexUnitType.Dip, 12f);
+            cb.SetTextSize(ComplexUnitType.Dip, 14f);
             cb.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             cb.CheckedChange += (_, e) => { if (!_syncingPrefs) setter(e.IsChecked); };
             return cb;
@@ -328,7 +342,17 @@ namespace Anna.Android
                 var entry = _vm.Contacts.Entries[e.Position];
                 if (entry.IsHeader)
                 {
+                    var restorePos = e.Position;
                     _vm.Contacts.ToggleCategoryCommand.Execute(entry.CategoryName);
+                    _listView.Post(() =>
+                    {
+                        if (_vm.SelectedTabIndex == 1 && _listView.Count > 0)
+                        {
+                            var p = Math.Min(restorePos, _listView.Count - 1);
+                            _listView.RequestFocus();
+                            _listView.SetSelection(p);
+                        }
+                    });
                 }
                 else if (entry.Contact != null)
                 {
@@ -491,7 +515,13 @@ namespace Anna.Android
         {
             private readonly Context _ctx;
             private readonly IList<ConversationSummary> _items;
-            public ConversationAdapter(Context ctx, IList<ConversationSummary> items) { _ctx = ctx; _items = items; }
+            private readonly Func<bool> _isLowBandwidth;
+            public ConversationAdapter(Context ctx, IList<ConversationSummary> items, Func<bool> isLowBandwidth)
+            {
+                _ctx = ctx;
+                _items = items;
+                _isLowBandwidth = isLowBandwidth;
+            }
             public override ConversationSummary this[int position] => _items[position];
             public override int Count => _items.Count;
             public override long GetItemId(int position) => position;
@@ -500,9 +530,21 @@ namespace Anna.Android
             {
                 var row = convertView as LinearLayout ?? BuildRow(_ctx);
                 var item = _items[position];
-                var titleTv = (TextView)row.GetChildAt(0)!;
-                var previewTv = (TextView)row.GetChildAt(1)!;
+                var avatar = (ImageView)row.GetChildAt(0)!;
+                var textCol = (LinearLayout)row.GetChildAt(1)!;
+                var titleTv = (TextView)textCol.GetChildAt(0)!;
+                var previewTv = (TextView)textCol.GetChildAt(1)!;
                 row.SetBackgroundColor(Color.ParseColor(item.IsPinned ? "#E9E2F6" : "#FFFFFF"));
+                if (!_isLowBandwidth() && !string.IsNullOrEmpty(item.AvatarUrl))
+                {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(avatar, item.AvatarUrl, 80);
+                }
+                else
+                {
+                    avatar.Tag = null;
+                    avatar.SetImageDrawable(null);
+                    avatar.Visibility = ViewStates.Gone;
+                }
                 var pinPrefix = item.IsPinned ? "[Pin] " : string.Empty;
                 var mutePrefix = item.IsMuted ? "[Mute] " : string.Empty;
                 var unreadBadge = item.UnreadCount > 0 ? $" [{item.UnreadCount}]" : string.Empty;
@@ -516,15 +558,30 @@ namespace Anna.Android
                 var d = ctx.Resources?.DisplayMetrics?.Density ?? 1f;
                 var row = new LinearLayout(ctx)
                 {
-                    Orientation = Orientation.Vertical,
+                    Orientation = Orientation.Horizontal,
                     LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                row.SetPadding((int)(8 * d), (int)(5 * d), (int)(8 * d), (int)(5 * d));
+                row.SetGravity(GravityFlags.CenterVertical);
+                row.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+
+                var avatar = new ImageView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams((int)(34 * d), (int)(34 * d)),
+                    Visibility = ViewStates.Gone
+                };
+                avatar.SetScaleType(ImageView.ScaleType.CenterCrop);
+                ((LinearLayout.LayoutParams)avatar.LayoutParameters).SetMargins(0, 0, (int)(8 * d), 0);
+
+                var textCol = new LinearLayout(ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
+                };
                 var t1 = new TextView(ctx)
                 {
                     LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                t1.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                t1.SetTextSize(ComplexUnitType.Dip, 15f);
                 t1.SetTextColor(Color.ParseColor("#222222"));
                 t1.SetSingleLine(true);
                 t1.Ellipsize = TextUtils.TruncateAt.End;
@@ -532,12 +589,14 @@ namespace Anna.Android
                 {
                     LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                t2.SetTextSize(ComplexUnitType.Dip, 10.5f);
+                t2.SetTextSize(ComplexUnitType.Dip, 12.5f);
                 t2.SetTextColor(Color.ParseColor("#666666"));
                 t2.SetSingleLine(true);
                 t2.Ellipsize = TextUtils.TruncateAt.End;
-                row.AddView(t1);
-                row.AddView(t2);
+                textCol.AddView(t1);
+                textCol.AddView(t2);
+                row.AddView(avatar);
+                row.AddView(textCol);
                 return row;
             }
         }
@@ -546,7 +605,13 @@ namespace Anna.Android
         {
             private readonly Context _ctx;
             private readonly IList<ContactListEntry> _items;
-            public ContactAdapter(Context ctx, IList<ContactListEntry> items) { _ctx = ctx; _items = items; }
+            private readonly Func<bool> _isLowBandwidth;
+            public ContactAdapter(Context ctx, IList<ContactListEntry> items, Func<bool> isLowBandwidth)
+            {
+                _ctx = ctx;
+                _items = items;
+                _isLowBandwidth = isLowBandwidth;
+            }
             public override ContactListEntry this[int position] => _items[position];
             public override int Count => _items.Count;
             public override long GetItemId(int position) => position;
@@ -557,33 +622,72 @@ namespace Anna.Android
             {
                 var item = _items[position];
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                var tv = convertView as TextView ?? new TextView(_ctx)
-                {
-                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-                };
-                tv.SetSingleLine(true);
-                tv.Ellipsize = TextUtils.TruncateAt.End;
                 if (item.IsHeader)
                 {
-                    tv.SetTextSize(ComplexUnitType.Dip, 12f);
+                    var tv = convertView as TextView ?? new TextView(_ctx)
+                    {
+                        LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                    };
+                    tv.SetSingleLine(true);
+                    tv.Ellipsize = TextUtils.TruncateAt.End;
+                    tv.SetTextSize(ComplexUnitType.Dip, 14f);
                     tv.SetTypeface(null, TypefaceStyle.Bold);
                     tv.SetBackgroundColor(Color.ParseColor("#ECEEF4"));
                     tv.SetTextColor(Color.ParseColor("#333344"));
-                    tv.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+                    tv.SetPadding((int)(8 * d), (int)(7 * d), (int)(8 * d), (int)(7 * d));
                     var arrow = item.IsExpanded ? "▼" : "▶";
                     tv.Text = $"{arrow} {item.CategoryName} ({item.Count})";
+                    return tv;
+                }
+
+                var row = convertView as LinearLayout ?? BuildContactRow(_ctx, d);
+                var avatar = (ImageView)row.GetChildAt(0)!;
+                var nameTv = (TextView)row.GetChildAt(1)!;
+                var c = item.Contact;
+                if (!_isLowBandwidth() && c != null && !string.IsNullOrEmpty(c.AvatarUrl))
+                {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(avatar, c.AvatarUrl, 80);
                 }
                 else
                 {
-                    tv.SetTextSize(ComplexUnitType.Dip, 12.5f);
-                    tv.SetTypeface(null, TypefaceStyle.Normal);
-                    tv.SetBackgroundColor(Color.Transparent);
-                    tv.SetTextColor(Color.ParseColor("#222222"));
-                    tv.SetPadding((int)(16 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
-                    var c = item.Contact;
-                    tv.Text = c != null ? $"{c.DisplayName} ({c.UserId})" : string.Empty;
+                    avatar.Tag = null;
+                    avatar.SetImageDrawable(null);
+                    avatar.Visibility = ViewStates.Gone;
                 }
-                return tv;
+                nameTv.Text = c != null ? $"{c.DisplayName} ({c.UserId})" : string.Empty;
+                return row;
+            }
+
+            private static LinearLayout BuildContactRow(Context ctx, float d)
+            {
+                var row = new LinearLayout(ctx)
+                {
+                    Orientation = Orientation.Horizontal,
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                row.SetGravity(GravityFlags.CenterVertical);
+                row.SetBackgroundColor(Color.White);
+                row.SetPadding((int)(14 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+
+                var avatar = new ImageView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams((int)(28 * d), (int)(28 * d)),
+                    Visibility = ViewStates.Gone
+                };
+                avatar.SetScaleType(ImageView.ScaleType.CenterCrop);
+                ((LinearLayout.LayoutParams)avatar.LayoutParameters).SetMargins(0, 0, (int)(8 * d), 0);
+
+                var tv = new TextView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
+                };
+                tv.SetTextSize(ComplexUnitType.Dip, 14.5f);
+                tv.SetTextColor(Color.ParseColor("#222222"));
+                tv.SetSingleLine(true);
+                tv.Ellipsize = TextUtils.TruncateAt.End;
+                row.AddView(avatar);
+                row.AddView(tv);
+                return row;
             }
         }
 
@@ -591,26 +695,68 @@ namespace Anna.Android
         {
             private readonly Context _ctx;
             private readonly IList<GroupInfo> _items;
-            public GroupAdapter(Context ctx, IList<GroupInfo> items) { _ctx = ctx; _items = items; }
+            private readonly Func<bool> _isLowBandwidth;
+            public GroupAdapter(Context ctx, IList<GroupInfo> items, Func<bool> isLowBandwidth)
+            {
+                _ctx = ctx;
+                _items = items;
+                _isLowBandwidth = isLowBandwidth;
+            }
             public override GroupInfo this[int position] => _items[position];
             public override int Count => _items.Count;
             public override long GetItemId(int position) => position;
 
             public override View GetView(int position, View? convertView, ViewGroup? parent)
             {
-                var tv = convertView as TextView ?? new TextView(_ctx)
+                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                var row = convertView as LinearLayout ?? BuildGroupRow(_ctx, d);
+                var avatar = (ImageView)row.GetChildAt(0)!;
+                var tv = (TextView)row.GetChildAt(1)!;
+                var item = _items[position];
+                if (!_isLowBandwidth() && !string.IsNullOrEmpty(item.AvatarUrl))
                 {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(avatar, item.AvatarUrl, 80);
+                }
+                else
+                {
+                    avatar.Tag = null;
+                    avatar.SetImageDrawable(null);
+                    avatar.Visibility = ViewStates.Gone;
+                }
+                tv.Text = $"{item.Name} ({item.GroupId})";
+                return row;
+            }
+
+            private static LinearLayout BuildGroupRow(Context ctx, float d)
+            {
+                var row = new LinearLayout(ctx)
+                {
+                    Orientation = Orientation.Horizontal,
                     LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
-                tv.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                row.SetGravity(GravityFlags.CenterVertical);
+                row.SetBackgroundColor(Color.White);
+                row.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
+
+                var avatar = new ImageView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams((int)(28 * d), (int)(28 * d)),
+                    Visibility = ViewStates.Gone
+                };
+                avatar.SetScaleType(ImageView.ScaleType.CenterCrop);
+                ((LinearLayout.LayoutParams)avatar.LayoutParameters).SetMargins(0, 0, (int)(8 * d), 0);
+
+                var tv = new TextView(ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
+                };
+                tv.SetTextSize(ComplexUnitType.Dip, 14.5f);
+                tv.SetTextColor(Color.ParseColor("#222222"));
                 tv.SetSingleLine(true);
                 tv.Ellipsize = TextUtils.TruncateAt.End;
-                tv.SetPadding((int)(8 * d), (int)(7 * d), (int)(8 * d), (int)(7 * d));
-                tv.SetTextColor(Color.ParseColor("#222222"));
-                var item = _items[position];
-                tv.Text = $"{item.Name} ({item.GroupId})";
-                return tv;
+                row.AddView(avatar);
+                row.AddView(tv);
+                return row;
             }
         }
     }

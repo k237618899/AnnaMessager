@@ -8,7 +8,7 @@
           <stroke android:width="2dp" android:color="#FFD54F" />
         </shape>
       </item>
-      <item android:top="25dp">
+      <item android:top="29dp">
         <shape android:shape="rectangle">
           <solid android:color="#FFFFFF" />
         </shape>
@@ -28,7 +28,7 @@
           <solid android:color="#5A3F91" />
         </shape>
       </item>
-      <item android:top="25dp">
+      <item android:top="29dp">
         <shape android:shape="rectangle">
           <solid android:color="#FFFFFF" />
         </shape>

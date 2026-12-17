@@ -22,6 +22,7 @@ namespace Anna.Android
     public sealed class ChatRoomActivity : Activity
     {
         private const int MessageListId = 1001;
+        private const int FaceButtonId = 1004;
         private const int InputBoxId = 1002;
         private const int SendButtonId = 1003;
 
@@ -31,6 +32,7 @@ namespace Anna.Android
         private ListView _messageList = null!;
         private LinearLayout _replyBar = null!;
         private TextView _replyLabel = null!;
+        private Button _faceButton = null!;
         private EditText _inputBox = null!;
         private Button _sendButton = null!;
         private MessageAdapter _adapter = null!;
@@ -81,14 +83,14 @@ namespace Anna.Android
                 Text = "Chat",
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
-            _titleView.SetTextSize(ComplexUnitType.Dip, 13f);
+            _titleView.SetTextSize(ComplexUnitType.Dip, 15f);
             _titleView.SetTextColor(Color.White);
             _titleView.SetSingleLine(true);
             _titleView.Ellipsize = TextUtils.TruncateAt.End;
             header.AddView(_titleView);
 
             _olderBtn = new Button(this) { Text = "Older", Focusable = true };
-            _olderBtn.SetTextSize(ComplexUnitType.Dip, 10f);
+            _olderBtn.SetTextSize(ComplexUnitType.Dip, 12f);
             _olderBtn.SetAllCaps(false);
             _olderBtn.SetMinWidth(0);
             _olderBtn.SetMinimumWidth(0);
@@ -106,13 +108,14 @@ namespace Anna.Android
             {
                 Id = MessageListId,
                 Focusable = true,
-                DividerHeight = 0,
+                DividerHeight = 1,
                 StackFromBottom = true,
                 TranscriptMode = TranscriptMode.Normal,
                 NextFocusDownId = InputBoxId,
                 LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
             };
-            _messageList.SetSelector(Resource.Drawable.dpad_focus_bg);
+            _messageList.SetDrawSelectorOnTop(true);
+            _messageList.SetSelector(Resource.Drawable.dpad_list_selector);
             _messageList.ItemClick += OnMessageItemClick;
             _messageList.Scroll += OnMessageListScroll;
             _adapter = new MessageAdapter(this, _vm, _vm.Messages, _lowBandwidth);
@@ -131,11 +134,11 @@ namespace Anna.Android
             {
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
-            _replyLabel.SetTextSize(ComplexUnitType.Dip, 11f);
+            _replyLabel.SetTextSize(ComplexUnitType.Dip, 13f);
             _replyLabel.SetSingleLine(true);
             _replyLabel.Ellipsize = TextUtils.TruncateAt.End;
             var cancelReplyBtn = new Button(this) { Text = "×", Focusable = true };
-            cancelReplyBtn.SetTextSize(ComplexUnitType.Dip, 11f);
+            cancelReplyBtn.SetTextSize(ComplexUnitType.Dip, 13f);
             cancelReplyBtn.SetAllCaps(false);
             cancelReplyBtn.SetMinWidth(0);
             cancelReplyBtn.SetMinimumWidth(0);
@@ -153,6 +156,28 @@ namespace Anna.Android
             inputBar.SetBackgroundColor(Color.ParseColor("#F7F8FA"));
             inputBar.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
 
+            _faceButton = new Button(this)
+            {
+                Id = FaceButtonId,
+                Text = "☺",
+                Focusable = true,
+                NextFocusRightId = InputBoxId,
+                NextFocusUpId = MessageListId
+            };
+            _faceButton.SetTextSize(ComplexUnitType.Dip, 14f);
+            _faceButton.SetAllCaps(false);
+            _faceButton.SetMinWidth(0);
+            _faceButton.SetMinimumWidth(0);
+            _faceButton.SetMinHeight(0);
+            _faceButton.SetMinimumHeight(0);
+            _faceButton.SetPadding(Dp(8), Dp(5), Dp(8), Dp(5));
+            _faceButton.SetTextColor(Color.White);
+            _faceButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            var faceLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+            faceLp.SetMargins(0, 0, Dp(5), 0);
+            _faceButton.LayoutParameters = faceLp;
+            _faceButton.Click += (_, __) => ShowFacePickerDialog();
+
             _inputBox = new EditText(this)
             {
                 Id = InputBoxId,
@@ -160,11 +185,12 @@ namespace Anna.Android
                 Focusable = true,
                 FocusableInTouchMode = true,
                 NextFocusUpId = MessageListId,
+                NextFocusLeftId = FaceButtonId,
                 NextFocusRightId = SendButtonId,
                 ImeOptions = ImeAction.Send,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
             };
-            _inputBox.SetTextSize(ComplexUnitType.Dip, 12.5f);
+            _inputBox.SetTextSize(ComplexUnitType.Dip, 14.5f);
             _inputBox.SetMaxLines(3);
             _inputBox.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             _inputBox.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
@@ -198,7 +224,7 @@ namespace Anna.Android
                 NextFocusLeftId = InputBoxId,
                 NextFocusUpId = MessageListId
             };
-            _sendButton.SetTextSize(ComplexUnitType.Dip, 11f);
+            _sendButton.SetTextSize(ComplexUnitType.Dip, 12.5f);
             _sendButton.SetAllCaps(false);
             _sendButton.SetMinWidth(0);
             _sendButton.SetMinimumWidth(0);
@@ -212,6 +238,7 @@ namespace Anna.Android
             _sendButton.LayoutParameters = sendLp;
             _sendButton.Click += async (_, __) => await SendAndClearAsync();
 
+            inputBar.AddView(_faceButton);
             inputBar.AddView(_inputBox);
             inputBar.AddView(_sendButton);
             root.AddView(inputBar);
@@ -474,6 +501,215 @@ namespace Anna.Android
 
         private int Dp(int dp) => (int)(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
 
+        private void ShowFacePickerDialog()
+        {
+            var dialog = new Dialog(this);
+            dialog.SetTitle("表情 / Stickers");
+
+            var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            root.SetBackgroundColor(Color.White);
+            root.SetPadding(Dp(6), Dp(6), Dp(6), Dp(6));
+
+            var topBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            var qqBtn = new Button(this) { Text = "QQ 表情", Focusable = true, LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) };
+            var favBtn = new Button(this) { Text = "收藏表情", Focusable = true, LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) };
+            var moreBtn = new Button(this) { Text = "More", Focusable = true, Visibility = ViewStates.Gone };
+            foreach (var b in new[] { qqBtn, favBtn, moreBtn })
+            {
+                b.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                b.SetAllCaps(false);
+                b.SetMinWidth(0);
+                b.SetMinimumWidth(0);
+                b.SetMinHeight(0);
+                b.SetMinimumHeight(0);
+                b.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
+                b.SetTextColor(Color.White);
+                b.SetBackgroundResource(Resource.Drawable.dpad_tab_bg);
+            }
+            ((LinearLayout.LayoutParams)favBtn.LayoutParameters!).SetMargins(Dp(4), 0, 0, 0);
+            topBar.AddView(qqBtn);
+            topBar.AddView(favBtn);
+            topBar.AddView(moreBtn);
+            root.AddView(topBar);
+
+            var statusTv = new TextView(this) { Visibility = ViewStates.Gone };
+            statusTv.SetTextSize(ComplexUnitType.Dip, 12f);
+            statusTv.SetTextColor(Color.ParseColor("#666677"));
+            statusTv.SetPadding(Dp(4), Dp(4), Dp(4), Dp(4));
+            root.AddView(statusTv);
+
+            var grid = new GridView(this)
+            {
+                NumColumns = 5,
+                StretchMode = StretchMode.StretchColumnWidth,
+                Focusable = true,
+                LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(240))
+            };
+            grid.SetSelector(Resource.Drawable.dpad_list_selector);
+            grid.SetDrawSelectorOnTop(true);
+            root.AddView(grid);
+
+            var showingFav = false;
+            var qqAdapter = new QqFaceGridAdapter(this, QqFaceCatalog.SystemFaces, _lowBandwidth);
+            var favAdapter = new StickerGridAdapter(this, _vm.CustomStickerUrls, _lowBandwidth);
+
+            void BindMode(bool fav)
+            {
+                showingFav = fav;
+                qqBtn.Selected = !fav;
+                favBtn.Selected = fav;
+                if (!fav)
+                {
+                    moreBtn.Visibility = ViewStates.Gone;
+                    statusTv.Visibility = ViewStates.Gone;
+                    grid.Adapter = qqAdapter;
+                }
+                else
+                {
+                    grid.Adapter = favAdapter;
+                    moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
+                    statusTv.Text = _vm.CustomStickerUrls.Count > 0 ? _vm.StickerCountStatus : "Loading...";
+                    statusTv.Visibility = ViewStates.Visible;
+                }
+            }
+
+            qqBtn.Click += (_, __) => BindMode(false);
+            favBtn.Click += async (_, __) =>
+            {
+                BindMode(true);
+                if (_vm.CustomStickerUrls.Count == 0)
+                {
+                    await _vm.LoadStickersAsync();
+                    RunOnUiThread(() =>
+                    {
+                        favAdapter.NotifyDataSetChanged();
+                        moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
+                        statusTv.Text = _vm.CustomStickerUrls.Count > 0 ? _vm.StickerCountStatus : "No favorite stickers";
+                    });
+                }
+            };
+            moreBtn.Click += (_, __) =>
+            {
+                _vm.LoadMoreStickers();
+                grid.Post(() =>
+                {
+                    favAdapter.NotifyDataSetChanged();
+                    moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
+                    statusTv.Text = _vm.StickerCountStatus;
+                });
+            };
+
+            grid.ItemClick += async (_, e) =>
+            {
+                dialog.Dismiss();
+                if (!showingFav)
+                {
+                    if (e.Position >= 0 && e.Position < QqFaceCatalog.SystemFaces.Count)
+                    {
+                        await _vm.SendFaceAsync(QqFaceCatalog.SystemFaces[e.Position].Id);
+                    }
+                }
+                else
+                {
+                    if (e.Position >= 0 && e.Position < _vm.CustomStickerUrls.Count)
+                    {
+                        await _vm.SendImageUrlAsync(_vm.CustomStickerUrls[e.Position], isSticker: true);
+                    }
+                }
+            };
+
+            BindMode(false);
+            dialog.SetContentView(root);
+            dialog.Show();
+            grid.RequestFocus();
+        }
+
+        private sealed class QqFaceGridAdapter : BaseAdapter<QqFaceItem>
+        {
+            private readonly Context _ctx;
+            private readonly IReadOnlyList<QqFaceItem> _items;
+            private readonly bool _lowBandwidth;
+            public QqFaceGridAdapter(Context ctx, IReadOnlyList<QqFaceItem> items, bool lowBandwidth) { _ctx = ctx; _items = items; _lowBandwidth = lowBandwidth; }
+            public override QqFaceItem this[int position] => _items[position];
+            public override int Count => _items.Count;
+            public override long GetItemId(int position) => position;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                var cell = convertView as LinearLayout ?? BuildCell(d);
+                var img = (ImageView)cell.GetChildAt(0)!;
+                var label = (TextView)cell.GetChildAt(1)!;
+                var item = _items[position];
+                label.Text = item.Name;
+                if (!_lowBandwidth && !string.IsNullOrEmpty(item.ImageUrl))
+                {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(img, item.ImageUrl, 72);
+                }
+                else
+                {
+                    img.Visibility = ViewStates.Gone;
+                }
+                return cell;
+            }
+
+            private LinearLayout BuildCell(float d)
+            {
+                var cell = new LinearLayout(_ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                cell.SetGravity(GravityFlags.Center);
+                cell.SetPadding((int)(3 * d), (int)(4 * d), (int)(3 * d), (int)(4 * d));
+                var img = new ImageView(_ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams((int)(32 * d), (int)(32 * d))
+                };
+                img.SetScaleType(ImageView.ScaleType.FitCenter);
+                var tv = new TextView(_ctx) { Gravity = GravityFlags.Center };
+                tv.SetTextSize(ComplexUnitType.Dip, 10f);
+                tv.SetTextColor(Color.ParseColor("#444444"));
+                tv.SetSingleLine(true);
+                tv.Ellipsize = TextUtils.TruncateAt.End;
+                cell.AddView(img);
+                cell.AddView(tv);
+                return cell;
+            }
+        }
+
+        private sealed class StickerGridAdapter : BaseAdapter<string>
+        {
+            private readonly Context _ctx;
+            private readonly IList<string> _urls;
+            private readonly bool _lowBandwidth;
+            public StickerGridAdapter(Context ctx, IList<string> urls, bool lowBandwidth) { _ctx = ctx; _urls = urls; _lowBandwidth = lowBandwidth; }
+            public override string this[int position] => _urls[position];
+            public override int Count => _urls.Count;
+            public override long GetItemId(int position) => position;
+
+            public override View GetView(int position, View? convertView, ViewGroup? parent)
+            {
+                var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                var img = convertView as ImageView ?? new ImageView(_ctx)
+                {
+                    LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, (int)(56 * d))
+                };
+                img.SetScaleType(ImageView.ScaleType.FitCenter);
+                img.SetPadding((int)(3 * d), (int)(3 * d), (int)(3 * d), (int)(3 * d));
+                var url = _urls[position];
+                if (!_lowBandwidth && !string.IsNullOrEmpty(url))
+                {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(img, url, 110);
+                }
+                else
+                {
+                    img.SetImageDrawable(null);
+                }
+                return img;
+            }
+        }
+
         private sealed class MessageAdapter : BaseAdapter<UnifiedMessage>
         {
             private readonly Context _ctx;
@@ -498,13 +734,22 @@ namespace Anna.Android
                 var holder = convertView?.Tag as Holder ?? CreateHolder();
                 var msg = _items[position];
 
-                holder.Container.SetGravity(msg.IsFromSelf ? GravityFlags.Right : GravityFlags.Left);
-                holder.Bubble.SetBackgroundColor(Color.ParseColor(msg.IsFromSelf ? "#765CA8" : "#ECEEF4"));
+                holder.Container.SetBackgroundColor(Color.ParseColor(msg.IsFromSelf ? "#F3EEFA" : "#FFFFFF"));
+                if (!_lowBandwidth && !string.IsNullOrEmpty(msg.SenderAvatarUrl))
+                {
+                    AndroidAppServices.Current.ImageLoader.LoadInto(holder.Avatar, msg.SenderAvatarUrl, 80);
+                }
+                else
+                {
+                    holder.Avatar.Tag = null;
+                    holder.Avatar.SetImageDrawable(null);
+                    holder.Avatar.Visibility = ViewStates.Gone;
+                }
+
                 var titlePrefix = !string.IsNullOrEmpty(msg.SenderTitle) ? $"[{msg.SenderTitle}] " : string.Empty;
-                holder.Meta.Text = msg.IsFromSelf
-                    ? msg.Timestamp.ToLocalTime().ToString("HH:mm")
-                    : $"{titlePrefix}{msg.SenderName} · {msg.Timestamp.ToLocalTime():HH:mm}";
-                holder.Meta.SetTextColor(Color.ParseColor(msg.IsFromSelf ? "#E0D6FF" : "#666677"));
+                var senderLabel = msg.IsFromSelf && string.IsNullOrEmpty(msg.SenderName) ? "Me" : msg.SenderName;
+                holder.Meta.Text = $"{titlePrefix}{senderLabel} · {msg.Timestamp.ToLocalTime():HH:mm}";
+                holder.Meta.SetTextColor(Color.ParseColor(msg.IsFromSelf ? "#6B4FA2" : "#666677"));
 
                 var preview = SegmentPreviewFormatter.FormatNonImagePreview(msg);
                 foreach (var face in msg.Segments.OfType<FaceSegment>())
@@ -516,17 +761,24 @@ namespace Anna.Android
                 }
                 holder.Body.Text = preview;
                 holder.Body.Visibility = string.IsNullOrEmpty(preview) ? ViewStates.Gone : ViewStates.Visible;
-                holder.Body.SetTextColor(msg.IsFromSelf ? Color.White : Color.ParseColor("#222222"));
-                holder.Body.SetLinkTextColor(Color.ParseColor(msg.IsFromSelf ? "#DCEBFF" : "#1565C0"));
+                holder.Body.SetTextColor(Color.ParseColor("#222222"));
+                holder.Body.SetLinkTextColor(Color.ParseColor("#1565C0"));
 
-                var imgSeg = !_lowBandwidth ? msg.Segments.OfType<ImageSegment>().FirstOrDefault(s => !string.IsNullOrEmpty(s.Url) || !string.IsNullOrEmpty(s.ResourceId)) : null;
+                var imgSeg = !_lowBandwidth ? msg.Segments.OfType<ImageSegment>().FirstOrDefault(s => !string.IsNullOrEmpty(s.Url) || !string.IsNullOrEmpty(s.ResourceId) || !string.IsNullOrEmpty(s.Base64Data)) : null;
                 if (imgSeg != null)
                 {
-                    var token = $"{msg.MessageId}|{imgSeg.ResourceId ?? imgSeg.Url}";
+                    var token = $"{msg.MessageId}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
                     holder.PendingImageToken = token;
                     holder.Thumb.Tag = null;
                     holder.Thumb.Visibility = ViewStates.Gone;
-                    _ = BindImageAsync(holder, imgSeg, token);
+                    if (!string.IsNullOrEmpty(imgSeg.Base64Data))
+                    {
+                        AndroidAppServices.Current.ImageLoader.LoadBase64Into(holder.Thumb, imgSeg.Base64Data, 240);
+                    }
+                    else
+                    {
+                        _ = BindImageAsync(holder, msg, imgSeg, token);
+                    }
                 }
                 else
                 {
@@ -538,16 +790,49 @@ namespace Anna.Android
                 return holder.Container;
             }
 
-            private async System.Threading.Tasks.Task BindImageAsync(Holder holder, ImageSegment imgSeg, string token)
+            private async System.Threading.Tasks.Task BindImageAsync(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token)
             {
-                var resolved = await _vm.ResolveImageUrlAsync(imgSeg);
+                var resolved = await _vm.ResolveImageUrlAsync(imgSeg).ConfigureAwait(false);
                 if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
-                if (string.IsNullOrEmpty(resolved))
+
+                void LoadOrRefresh(string? urlToLoad, bool allowRefresh)
                 {
-                    holder.Thumb.Visibility = ViewStates.Gone;
-                    return;
+                    if (string.IsNullOrEmpty(urlToLoad))
+                    {
+                        if (!allowRefresh)
+                        {
+                            holder.Thumb.Visibility = ViewStates.Gone;
+                            return;
+                        }
+                        _ = System.Threading.Tasks.Task.Run(async () =>
+                        {
+                            var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
+                            if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
+                            ((Activity)_ctx).RunOnUiThread(() => LoadOrRefresh(refreshed, false));
+                        });
+                        return;
+                    }
+
+                    AndroidAppServices.Current.ImageLoader.LoadInto(holder.Thumb, urlToLoad, 240, () =>
+                    {
+                        if (!allowRefresh || !string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
+                        _ = System.Threading.Tasks.Task.Run(async () =>
+                        {
+                            var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
+                            if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) || string.IsNullOrEmpty(refreshed) || string.Equals(refreshed, urlToLoad, StringComparison.Ordinal))
+                                return;
+                            ((Activity)_ctx).RunOnUiThread(() => LoadOrRefresh(refreshed, false));
+                        });
+                    });
                 }
-                AndroidAppServices.Current.ImageLoader.LoadInto(holder.Thumb, resolved, 240);
+
+                ((Activity)_ctx).RunOnUiThread(() =>
+                {
+                    if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal))
+                    {
+                        LoadOrRefresh(resolved, true);
+                    }
+                });
             }
 
             private Holder CreateHolder()
@@ -555,53 +840,62 @@ namespace Anna.Android
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
                 var container = new LinearLayout(_ctx)
                 {
-                    Orientation = Orientation.Vertical,
+                    Orientation = Orientation.Horizontal,
                     LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                container.SetPadding((int)(6 * d), (int)(3 * d), (int)(6 * d), (int)(3 * d));
+                container.SetPadding((int)(8 * d), (int)(6 * d), (int)(8 * d), (int)(6 * d));
 
-                var bubble = new LinearLayout(_ctx)
+                var avatar = new ImageView(_ctx)
+                {
+                    LayoutParameters = new LinearLayout.LayoutParams((int)(30 * d), (int)(30 * d)),
+                    Visibility = ViewStates.Gone
+                };
+                avatar.SetScaleType(ImageView.ScaleType.CenterCrop);
+                ((LinearLayout.LayoutParams)avatar.LayoutParameters).SetMargins(0, (int)(2 * d), (int)(8 * d), 0);
+
+                var contentCol = new LinearLayout(_ctx)
                 {
                     Orientation = Orientation.Vertical,
-                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                    LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
                 };
-                bubble.SetPadding((int)(8 * d), (int)(5 * d), (int)(8 * d), (int)(5 * d));
 
                 var meta = new TextView(_ctx);
-                meta.SetTextSize(ComplexUnitType.Dip, 9.5f);
+                meta.SetTextSize(ComplexUnitType.Dip, 11.5f);
                 var body = new TextView(_ctx)
                 {
                     AutoLinkMask = global::Android.Text.Util.MatchOptions.WebUrls,
-                    LinksClickable = true
+                    LinksClickable = true,
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
-                body.SetTextSize(ComplexUnitType.Dip, 12.5f);
-                body.SetMaxWidth((int)(280 * d));
+                body.SetTextSize(ComplexUnitType.Dip, 15f);
                 var thumb = new ImageView(_ctx) { Visibility = ViewStates.Gone };
                 thumb.SetAdjustViewBounds(true);
+                thumb.SetMaxHeight((int)(220 * d));
 
-                bubble.AddView(meta);
-                bubble.AddView(body);
-                bubble.AddView(thumb);
-                container.AddView(bubble);
+                contentCol.AddView(meta);
+                contentCol.AddView(body);
+                contentCol.AddView(thumb);
+                container.AddView(avatar);
+                container.AddView(contentCol);
 
-                var h = new Holder(container, bubble, meta, body, thumb);
+                var h = new Holder(container, avatar, meta, body, thumb);
                 container.Tag = h;
                 return h;
             }
 
             private sealed class Holder : Java.Lang.Object
             {
-                public Holder(LinearLayout container, LinearLayout bubble, TextView meta, TextView body, ImageView thumb)
+                public Holder(LinearLayout container, ImageView avatar, TextView meta, TextView body, ImageView thumb)
                 {
                     Container = container;
-                    Bubble = bubble;
+                    Avatar = avatar;
                     Meta = meta;
                     Body = body;
                     Thumb = thumb;
                 }
 
                 public LinearLayout Container { get; }
-                public LinearLayout Bubble { get; }
+                public ImageView Avatar { get; }
                 public TextView Meta { get; }
                 public TextView Body { get; }
                 public ImageView Thumb { get; }

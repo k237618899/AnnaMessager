@@ -26,38 +26,107 @@ namespace Anna.Android.Services
             _cache = new BitmapLruCache(4 * 1024 * 1024);
         }
 
-        public void LoadInto(ImageView target, string? url, int maxWidthPx = 320)
+        public void LoadInto(ImageView target, string? url, int maxWidthPx = 320, Action? onFailed = null)
         {
             if (string.IsNullOrEmpty(url))
             {
-                target.SetImageDrawable(null);
-                target.Visibility = global::Android.Views.ViewStates.Gone;
+                RunOnUi(() =>
+                {
+                    target.Tag = null;
+                    target.SetImageDrawable(null);
+                    target.Visibility = global::Android.Views.ViewStates.Gone;
+                });
+                onFailed?.Invoke();
                 return;
             }
 
-            target.Tag = url;
-            var cached = _cache.Get(url) as Bitmap;
-            if (cached != null && !cached.IsRecycled)
+            RunOnUi(() =>
             {
-                target.SetImageBitmap(cached);
-                target.Visibility = global::Android.Views.ViewStates.Visible;
-                return;
-            }
+                target.Tag = url;
+                var cached = _cache.Get(url!) as Bitmap;
+                if (cached != null && !cached.IsRecycled)
+                {
+                    target.SetImageBitmap(cached);
+                    target.Visibility = global::Android.Views.ViewStates.Visible;
+                    return;
+                }
 
-            target.SetImageDrawable(null);
-            _ = FetchAndBindAsync(target, url!, maxWidthPx);
+                target.SetImageDrawable(null);
+                _ = FetchAndBindAsync(target, url!, maxWidthPx, onFailed);
+            });
         }
 
-        private async Task FetchAndBindAsync(ImageView target, string url, int maxWidthPx)
+        public void LoadBase64Into(ImageView target, string? base64, int maxWidthPx = 240)
+        {
+            if (string.IsNullOrEmpty(base64)) return;
+            var cacheKey = "b64:" + base64.GetHashCode();
+            RunOnUi(() =>
+            {
+                target.Tag = cacheKey;
+                var cached = _cache.Get(cacheKey) as Bitmap;
+                if (cached != null && !cached.IsRecycled)
+                {
+                    target.SetImageBitmap(cached);
+                    target.Visibility = global::Android.Views.ViewStates.Visible;
+                    return;
+                }
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var comma = base64.IndexOf(',');
+                        var raw = comma >= 0 ? base64.Substring(comma + 1) : base64;
+                        var bytes = Convert.FromBase64String(raw);
+                        var bmp = DecodeSampledBitmap(bytes, maxWidthPx);
+                        if (bmp == null) return;
+                        _cache.Put(cacheKey, bmp);
+                        _dispatcher.Post(() =>
+                        {
+                            if (string.Equals(target.Tag?.ToString(), cacheKey, StringComparison.Ordinal))
+                            {
+                                target.SetImageBitmap(bmp);
+                                target.Visibility = global::Android.Views.ViewStates.Visible;
+                            }
+                        });
+                    }
+                    catch
+                    {
+                    }
+                });
+            });
+        }
+
+        private void RunOnUi(Action action)
+        {
+            if (global::Android.OS.Looper.MainLooper == global::Android.OS.Looper.MyLooper())
+            {
+                action();
+            }
+            else
+            {
+                _dispatcher.Post(action);
+            }
+        }
+
+        private async Task FetchAndBindAsync(ImageView target, string url, int maxWidthPx, Action? onFailed)
         {
             await _downloadSlots.WaitAsync().ConfigureAwait(false);
             try
             {
-                var bytes = await _http.GetBytesAsync(new Uri(url), null, CancellationToken.None).ConfigureAwait(false);
-                if (bytes == null || bytes.Length == 0) return;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var bytes = await _http.GetBytesAsync(new Uri(url), null, cts.Token).ConfigureAwait(false);
+                if (bytes == null || bytes.Length == 0)
+                {
+                    _dispatcher.Post(() => onFailed?.Invoke());
+                    return;
+                }
 
                 var bmp = DecodeSampledBitmap(bytes, maxWidthPx);
-                if (bmp == null) return;
+                if (bmp == null)
+                {
+                    _dispatcher.Post(() => onFailed?.Invoke());
+                    return;
+                }
 
                 _cache.Put(url, bmp);
                 _dispatcher.Post(() =>
@@ -71,6 +140,7 @@ namespace Anna.Android.Services
             }
             catch
             {
+                _dispatcher.Post(() => onFailed?.Invoke());
             }
             finally
             {
