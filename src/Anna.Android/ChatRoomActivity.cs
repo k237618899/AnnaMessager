@@ -115,15 +115,18 @@ namespace Anna.Android
                 try
                 {
                     await _vm.LoadOlderHistoryAsync();
-                    var added = _vm.Messages.Count - beforeCount;
-                    if (added <= 0)
+                    _messageList.Post(() =>
                     {
-                        Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
-                    }
-                    else
-                    {
-                        Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
-                    }
+                        var added = _vm.Messages.Count - beforeCount;
+                        if (added <= 0)
+                        {
+                            Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
+                        }
+                        else
+                        {
+                            Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
+                        }
+                    });
                 }
                 finally
                 {
