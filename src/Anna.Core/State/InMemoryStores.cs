@@ -7,19 +7,43 @@ using Anna.Core.Domain;
 
 namespace Anna.Core.State
 {
-    public sealed class InMemoryChatRepository : IChatRepository
+    public sealed class InMemoryChatRepository : IScopedChatRepository
     {
+        private sealed class ScopeBucket
+        {
+            public List<ConversationSummary> Conversations = new List<ConversationSummary>();
+            public readonly Dictionary<ConversationKey, List<UnifiedMessage>> Messages = new Dictionary<ConversationKey, List<UnifiedMessage>>();
+            public List<ContactInfo> Contacts = new List<ContactInfo>();
+            public List<GroupInfo> Groups = new List<GroupInfo>();
+        }
+
         private readonly object _lock = new object();
-        private List<ConversationSummary> _conversations = new List<ConversationSummary>();
-        private readonly Dictionary<ConversationKey, List<UnifiedMessage>> _messages = new Dictionary<ConversationKey, List<UnifiedMessage>>();
-        private List<ContactInfo> _contacts = new List<ContactInfo>();
-        private List<GroupInfo> _groups = new List<GroupInfo>();
+        private readonly Dictionary<string, ScopeBucket> _buckets = new Dictionary<string, ScopeBucket>(System.StringComparer.Ordinal);
+        private string _scopeKey = "__default__";
+
+        public void SetAccountScope(string scopeKey)
+        {
+            lock (_lock)
+            {
+                _scopeKey = string.IsNullOrWhiteSpace(scopeKey) ? "__default__" : scopeKey.Trim();
+            }
+        }
+
+        private ScopeBucket GetBucket()
+        {
+            if (!_buckets.TryGetValue(_scopeKey, out var bucket))
+            {
+                bucket = new ScopeBucket();
+                _buckets[_scopeKey] = bucket;
+            }
+            return bucket;
+        }
 
         public Task<IList<ConversationSummary>> LoadConversationsAsync(CancellationToken cancellationToken = default(CancellationToken))
         {
             lock (_lock)
             {
-                IList<ConversationSummary> copy = _conversations.ToList();
+                IList<ConversationSummary> copy = GetBucket().Conversations.ToList();
                 return Task.FromResult(copy);
             }
         }
@@ -28,7 +52,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                _conversations = conversations?.ToList() ?? new List<ConversationSummary>();
+                GetBucket().Conversations = conversations?.ToList() ?? new List<ConversationSummary>();
             }
             return Task.FromResult(true);
         }
@@ -37,7 +61,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                if (_messages.TryGetValue(key, out var list))
+                if (GetBucket().Messages.TryGetValue(key, out var list))
                 {
                     IList<UnifiedMessage> slice = list.Skip(System.Math.Max(0, list.Count - limit)).ToList();
                     return Task.FromResult(slice);
@@ -50,7 +74,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                _messages[key] = messages?.ToList() ?? new List<UnifiedMessage>();
+                GetBucket().Messages[key] = messages?.ToList() ?? new List<UnifiedMessage>();
             }
             return Task.FromResult(true);
         }
@@ -59,7 +83,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                IList<ContactInfo> copy = _contacts.ToList();
+                IList<ContactInfo> copy = GetBucket().Contacts.ToList();
                 return Task.FromResult(copy);
             }
         }
@@ -68,7 +92,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                _contacts = contacts?.ToList() ?? new List<ContactInfo>();
+                GetBucket().Contacts = contacts?.ToList() ?? new List<ContactInfo>();
             }
             return Task.FromResult(true);
         }
@@ -77,7 +101,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                IList<GroupInfo> copy = _groups.ToList();
+                IList<GroupInfo> copy = GetBucket().Groups.ToList();
                 return Task.FromResult(copy);
             }
         }
@@ -86,7 +110,7 @@ namespace Anna.Core.State
         {
             lock (_lock)
             {
-                _groups = groups?.ToList() ?? new List<GroupInfo>();
+                GetBucket().Groups = groups?.ToList() ?? new List<GroupInfo>();
             }
             return Task.FromResult(true);
         }

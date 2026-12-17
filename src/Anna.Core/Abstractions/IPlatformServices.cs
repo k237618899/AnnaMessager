@@ -34,6 +34,7 @@ namespace Anna.Core.Abstractions
         public bool KeepBackgroundConnection { get; set; }
         public int FontScalePercent { get; set; } = 100;
         public string MediaTranscodeProxyUrl { get; set; } = string.Empty;
+        public string LastAccountId { get; set; } = string.Empty;
     }
 
     public interface ISettingsStore
@@ -54,6 +55,11 @@ namespace Anna.Core.Abstractions
         Task SaveContactsAsync(IList<ContactInfo> contacts, CancellationToken cancellationToken = default(CancellationToken));
         Task<IList<GroupInfo>> LoadGroupsAsync(CancellationToken cancellationToken = default(CancellationToken));
         Task SaveGroupsAsync(IList<GroupInfo> groups, CancellationToken cancellationToken = default(CancellationToken));
+    }
+
+    public interface IScopedChatRepository : IChatRepository
+    {
+        void SetAccountScope(string scopeKey);
     }
 
     public interface INotificationService

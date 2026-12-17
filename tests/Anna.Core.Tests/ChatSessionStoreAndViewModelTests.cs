@@ -183,5 +183,60 @@ namespace Anna.Core.Tests
             Assert.Equal(BackendProtocol.Milky, persisted[0].Protocol);
             Assert.True(persisted[0].IsDefault);
         }
+
+        [Fact]
+        public async Task ChatSessionStore_SwitchingAccounts_IsolatesConversationsAndMessages()
+        {
+            var currentUserId = "10001";
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var echo = req["echo"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "get_login_info")
+                {
+                    return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"user_id\":{currentUserId},\"nickname\":\"User{currentUserId}\"}}}}";
+                }
+                if (action == "get_friend_list" && currentUserId == "10001")
+                {
+                    return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[{{\"user_id\":555,\"nickname\":\"OldFriend\"}}]}}";
+                }
+                return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[]}}";
+            };
+
+            var repo = new InMemoryChatRepository();
+            var settings = new InMemorySettingsStore();
+            using var store = new ChatSessionStore(new ChatBackendFactory(wsFactory, new FakeHttpTransport()), repo, null, settings);
+
+            var profile = new ServerProfile
+            {
+                Protocol = BackendProtocol.OneBot11,
+                ServerUrl = "ws://127.0.0.1:3001",
+                HeartbeatTimeoutSeconds = 0
+            };
+
+            await store.ConnectAndSyncAsync(profile);
+            wsFactory.Latest.SimulateIncomingText(new JObject
+            {
+                ["post_type"] = "message",
+                ["message_type"] = "private",
+                ["user_id"] = 555,
+                ["message_id"] = 1,
+                ["time"] = 1734200001,
+                ["message"] = "secret from account 1"
+            }.ToString());
+
+            Assert.Single(store.GetConversationsSnapshot());
+            Assert.Single(store.GetMessagesSnapshot(new ConversationKey(ConversationType.Private, "555")));
+
+            // Switch to a different QQ account on the same backend URL
+            currentUserId = "20002";
+            await store.ConnectAndSyncAsync(profile);
+
+            Assert.Empty(store.GetConversationsSnapshot());
+            Assert.Empty(store.GetContactsSnapshot());
+            Assert.Empty(store.GetMessagesSnapshot(new ConversationKey(ConversationType.Private, "555")));
+        }
     }
 }

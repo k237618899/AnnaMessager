@@ -14,7 +14,7 @@ namespace Anna.Android.Services
     /// <summary>
     /// Lightweight JSON file storage in Context.FilesDir (low memory, zero native SQLite overhead).
     /// </summary>
-    public sealed class AndroidJsonStorage : ISettingsStore, IChatRepository
+    public sealed class AndroidJsonStorage : ISettingsStore, IScopedChatRepository
     {
         private static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings
         {
@@ -22,16 +22,37 @@ namespace Anna.Android.Services
         };
 
         private readonly string _rootDir;
-        private readonly string _messagesDir;
+        private string _dataDir;
+        private string _messagesDir;
         private readonly SemaphoreSlim _ioLock = new SemaphoreSlim(1, 1);
 
         public AndroidJsonStorage(Context context)
         {
             var baseDir = context.FilesDir?.AbsolutePath ?? System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal);
             _rootDir = Path.Combine(baseDir, "AnnaCache");
+            _dataDir = _rootDir;
             _messagesDir = Path.Combine(_rootDir, "Messages");
             Directory.CreateDirectory(_rootDir);
             Directory.CreateDirectory(_messagesDir);
+        }
+
+        public void SetAccountScope(string scopeKey)
+        {
+            var safe = string.IsNullOrWhiteSpace(scopeKey)
+                ? "default"
+                : new string(scopeKey.Trim().Select(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' ? ch : '_').ToArray());
+            _ioLock.Wait();
+            try
+            {
+                _dataDir = Path.Combine(_rootDir, "Accounts", safe);
+                _messagesDir = Path.Combine(_dataDir, "Messages");
+                Directory.CreateDirectory(_dataDir);
+                Directory.CreateDirectory(_messagesDir);
+            }
+            finally
+            {
+                _ioLock.Release();
+            }
         }
 
         public Task<IList<ServerProfile>> GetServersAsync(CancellationToken cancellationToken = default)
@@ -86,7 +107,7 @@ namespace Anna.Android.Services
 
         private async Task<T> ReadObjectAsync<T>(string fileName, Func<T> fallbackFactory, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : _rootDir, fileName);
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
@@ -107,7 +128,7 @@ namespace Anna.Android.Services
 
         private async Task WriteJsonAsync(string fileName, object value, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : _rootDir, fileName);
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
             var json = JsonConvert.SerializeObject(value, JsonSettings);
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try

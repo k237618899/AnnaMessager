@@ -14,18 +14,39 @@ namespace Anna.UWP.Services
     /// <summary>
     /// Lightweight JSON-backed settings and chat cache storage in LocalFolder (avoids native SQLite issues on WP ARM32).
     /// </summary>
-    public sealed class UwpJsonStorage : ISettingsStore, IChatRepository
+    public sealed class UwpJsonStorage : ISettingsStore, IScopedChatRepository
     {
         private readonly string _rootDir;
-        private readonly string _messagesDir;
+        private string _dataDir;
+        private string _messagesDir;
         private readonly SemaphoreSlim _ioLock = new SemaphoreSlim(1, 1);
 
         public UwpJsonStorage()
         {
             _rootDir = Path.Combine(ApplicationData.Current.LocalFolder.Path, "AnnaCache");
+            _dataDir = _rootDir;
             _messagesDir = Path.Combine(_rootDir, "Messages");
             Directory.CreateDirectory(_rootDir);
             Directory.CreateDirectory(_messagesDir);
+        }
+
+        public void SetAccountScope(string scopeKey)
+        {
+            var safe = string.IsNullOrWhiteSpace(scopeKey)
+                ? "default"
+                : new string(scopeKey.Trim().Select(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' ? ch : '_').ToArray());
+            _ioLock.Wait();
+            try
+            {
+                _dataDir = Path.Combine(_rootDir, "Accounts", safe);
+                _messagesDir = Path.Combine(_dataDir, "Messages");
+                Directory.CreateDirectory(_dataDir);
+                Directory.CreateDirectory(_messagesDir);
+            }
+            finally
+            {
+                _ioLock.Release();
+            }
         }
 
         public Task<IList<ServerProfile>> GetServersAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -83,7 +104,7 @@ namespace Anna.UWP.Services
 
         private async Task<T> ReadObjectAsync<T>(string fileName, Func<T> fallbackFactory, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : _rootDir, fileName);
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
@@ -105,7 +126,7 @@ namespace Anna.UWP.Services
 
         private async Task WriteJsonAsync(string fileName, object value, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : _rootDir, fileName);
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
             var json = JsonConvert.SerializeObject(value, JsonSettings);
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try

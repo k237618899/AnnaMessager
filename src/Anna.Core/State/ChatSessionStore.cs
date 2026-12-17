@@ -38,6 +38,7 @@ namespace Anna.Core.State
 
         private IChatBackend _backend;
         private readonly SemaphoreSlim _resumeLock = new SemaphoreSlim(1, 1);
+        private string _loadedAccountScope;
         private bool _enableNotifications = true;
         private bool _muteAllGroupsByDefault;
         private volatile bool _isInBackground;
@@ -148,12 +149,30 @@ namespace Anna.Core.State
         {
             if (profile == null) throw new ArgumentNullException(nameof(profile));
 
+            await FlushPendingPersistenceAsync().ConfigureAwait(false);
             await DisconnectAsync().ConfigureAwait(false);
+
+            AppPreferences prefs = null;
             if (_settings != null)
             {
-                var prefs = await _settings.GetPreferencesAsync(cancellationToken).ConfigureAwait(false);
+                prefs = await _settings.GetPreferencesAsync(cancellationToken).ConfigureAwait(false);
                 ApplyPreferences(prefs);
             }
+
+            var sameServer = ActiveProfile != null &&
+                ActiveProfile.Protocol == profile.Protocol &&
+                string.Equals(ActiveProfile.ServerUrl?.Trim(), profile.ServerUrl?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+            var initialScope = (sameServer || ActiveProfile == null) && !string.IsNullOrWhiteSpace(prefs?.LastAccountId)
+                ? prefs.LastAccountId.Trim()
+                : BuildServerScopeKey(profile);
+
+            if (!sameServer || !string.Equals(_loadedAccountScope, initialScope, StringComparison.Ordinal))
+            {
+                ClearInMemorySessionData();
+            }
+
+            ApplyRepositoryScope(initialScope);
             await LoadCachedStateAsync(cancellationToken).ConfigureAwait(false);
 
             ActiveProfile = profile;
@@ -166,10 +185,68 @@ namespace Anna.Core.State
 
             await backend.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
             SelfProfile = await backend.GetSelfProfileAsync(cancellationToken).ConfigureAwait(false);
+
+            var actualScope = !string.IsNullOrWhiteSpace(SelfProfile?.UserId)
+                ? SelfProfile.UserId.Trim()
+                : initialScope;
+
+            if (!string.Equals(_loadedAccountScope, actualScope, StringComparison.Ordinal))
+            {
+                var currentSelf = SelfProfile;
+                ClearInMemorySessionData();
+                SelfProfile = currentSelf;
+                ApplyRepositoryScope(actualScope);
+                await LoadCachedStateAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (_settings != null && prefs != null && !string.Equals(prefs.LastAccountId, actualScope, StringComparison.Ordinal))
+            {
+                prefs.LastAccountId = actualScope;
+                try { await _settings.SavePreferencesAsync(prefs, cancellationToken).ConfigureAwait(false); } catch { }
+            }
+
             SelfProfileUpdated?.Invoke(this, EventArgs.Empty);
 
             await RefreshDirectoryAsync(cancellationToken).ConfigureAwait(false);
             await RefreshRecentConversationsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private void ApplyRepositoryScope(string scopeKey)
+        {
+            _loadedAccountScope = scopeKey;
+            if (_repository is IScopedChatRepository scoped)
+            {
+                scoped.SetAccountScope(scopeKey);
+            }
+        }
+
+        private static string BuildServerScopeKey(ServerProfile profile)
+        {
+            var raw = $"{profile?.Protocol}_{profile?.ServerUrl?.Trim()}";
+            unchecked
+            {
+                var hash = 23;
+                foreach (var ch in raw) hash = hash * 31 + ch;
+                return $"srv_{(uint)hash:x8}";
+            }
+        }
+
+        private void ClearInMemorySessionData()
+        {
+            lock (_syncRoot)
+            {
+                _conversations.Clear();
+                _messagesByChat.Clear();
+                _messageIdsByChat.Clear();
+                _contactsById.Clear();
+                _groupsById.Clear();
+                _dirtyMessageChats.Clear();
+                _dirtyConversations = false;
+                ActiveConversation = null;
+                SelfProfile = null;
+            }
+            ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            DirectoryUpdated?.Invoke(this, EventArgs.Empty);
         }
 
         public async Task DisconnectAsync()
@@ -693,6 +770,21 @@ namespace Anna.Core.State
 
         public async Task LoadCachedStateAsync(CancellationToken ct = default(CancellationToken))
         {
+            if (string.IsNullOrEmpty(_loadedAccountScope) && _settings != null)
+            {
+                try
+                {
+                    var prefs = await _settings.GetPreferencesAsync(ct).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(prefs?.LastAccountId))
+                    {
+                        ApplyRepositoryScope(prefs.LastAccountId.Trim());
+                    }
+                }
+                catch
+                {
+                }
+            }
+
             var convs = await _repository.LoadConversationsAsync(ct).ConfigureAwait(false);
             var contacts = await _repository.LoadContactsAsync(ct).ConfigureAwait(false);
             var groups = await _repository.LoadGroupsAsync(ct).ConfigureAwait(false);
