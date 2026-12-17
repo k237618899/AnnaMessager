@@ -114,7 +114,9 @@ namespace Anna.Core.ViewModels
 
         private void RebuildFilteredList()
         {
-            var snapshot = _store.GetConversationsSnapshot();
+            var snapshot = _store.GetConversationsSnapshot()
+                .Where(c => string.IsNullOrEmpty(c.Key.PeerId) || !c.Key.PeerId.StartsWith("teams:", StringComparison.Ordinal))
+                .ToList();
             var query = SearchQuery?.Trim();
 
             var filtered = snapshot.Where(c =>

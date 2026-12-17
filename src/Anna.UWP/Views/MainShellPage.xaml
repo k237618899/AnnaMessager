@@ -397,6 +397,21 @@
                         </ListView>
                     </Grid>
                 </PivotItem>
+                <PivotItem Header="MS-Teams" Visibility="{Binding IsTeamsConnected, Converter={StaticResource BoolToVis}}">
+                    <ListView
+                        IsItemClickEnabled="True"
+                        ItemClick="TeamsList_ItemClick"
+                        ItemsSource="{Binding TeamsConversations}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Padding="8,6">
+                                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock FontSize="12" Foreground="#666" Text="{Binding LastMessagePreview}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </PivotItem>
             </Pivot>
 
             <Grid x:Name="DetailPane" Grid.Column="1" BorderBrush="#E2E4EC" BorderThickness="1,0,0,0">

@@ -27,6 +27,7 @@ namespace Anna.Core.ViewModels
         private string _selfMetaSummary = string.Empty;
         private string _selfHeaderSubtitle = "Disconnected";
         private int _selectedTabIndex;
+        private bool _isTeamsConnected;
 
         public MainViewModel(
             ChatSessionStore store,
@@ -43,19 +44,35 @@ namespace Anna.Core.ViewModels
             Contacts = new ContactsViewModel(_store, _dispatcher, _navigation);
             Groups = new GroupsViewModel(_store, _dispatcher, _navigation);
             Settings = new SettingsViewModel(settings, _dispatcher, _store);
+            TeamsConversations = new ObservableCollection<ConversationSummary>();
+            OpenTeamsConversationCommand = new RelayCommand<ConversationSummary>(c =>
+            {
+                if (c != null) _navigation?.NavigateToChat(c);
+            });
 
             LogoutCommand = new AsyncRelayCommand(LogoutAsync);
             RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
 
             _store.ConnectionStateChanged += OnConnectionStateChanged;
             _store.SelfProfileUpdated += OnSelfProfileUpdated;
+            _store.TeamsStateChanged += OnTeamsStateChanged;
+            _store.ConversationsChanged += OnStoreConversationsChanged;
             SyncHeaderFromStore();
+            RebuildTeamsConversations();
         }
 
         public ChatListViewModel ChatList { get; }
         public ContactsViewModel Contacts { get; }
         public GroupsViewModel Groups { get; }
         public SettingsViewModel Settings { get; }
+        public ObservableCollection<ConversationSummary> TeamsConversations { get; }
+        public RelayCommand<ConversationSummary> OpenTeamsConversationCommand { get; }
+
+        public bool IsTeamsConnected
+        {
+            get => _isTeamsConnected;
+            private set => SetProperty(ref _isTeamsConnected, value);
+        }
 
         public ConnectionState ConnectionState
         {
@@ -184,6 +201,23 @@ namespace Anna.Core.ViewModels
             _dispatcher.Post(SyncHeaderFromStore);
         }
 
+        private void OnTeamsStateChanged(object sender, EventArgs e) => RebuildTeamsConversations();
+        private void OnStoreConversationsChanged(object sender, EventArgs e) => RebuildTeamsConversations();
+
+        private void RebuildTeamsConversations()
+        {
+            var connected = _store.IsTeamsConnected;
+            var teamsList = _store.GetConversationsSnapshot()
+                .Where(c => !string.IsNullOrEmpty(c.Key.PeerId) && c.Key.PeerId.StartsWith("teams:", StringComparison.Ordinal))
+                .ToList();
+            _dispatcher.Post(() =>
+            {
+                IsTeamsConnected = connected;
+                TeamsConversations.Clear();
+                foreach (var c in teamsList) TeamsConversations.Add(c);
+            });
+        }
+
         private void OnConnectionStateChanged(object sender, ConnectionChangedNotice notice)
         {
             _dispatcher.Post(() =>
@@ -234,6 +268,8 @@ namespace Anna.Core.ViewModels
         {
             _store.ConnectionStateChanged -= OnConnectionStateChanged;
             _store.SelfProfileUpdated -= OnSelfProfileUpdated;
+            _store.TeamsStateChanged -= OnTeamsStateChanged;
+            _store.ConversationsChanged -= OnStoreConversationsChanged;
             ChatList.Dispose();
             Contacts.Dispose();
             Groups.Dispose();

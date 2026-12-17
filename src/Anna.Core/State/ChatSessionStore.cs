@@ -87,6 +87,9 @@ namespace Anna.Core.State
         public event EventHandler CapabilitiesChanged;
         public event EventHandler<AppPreferences> PreferencesApplied;
         public event EventHandler SelfProfileUpdated;
+        public event EventHandler TeamsStateChanged;
+
+        public bool IsTeamsConnected => _teamsBackend != null && _teamsBackend.ConnectionState == ConnectionState.Connected;
 
         public void ApplyPreferences(AppPreferences preferences)
         {
@@ -1066,6 +1069,7 @@ namespace Anna.Core.State
                     {
                         await teams.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
                         await SyncTeamsDirectoryAndChatsAsync(teams, cancellationToken).ConfigureAwait(false);
+                        TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     }
                     catch
                     {
@@ -1097,6 +1101,7 @@ namespace Anna.Core.State
                 teams.MessageReceived -= OnTeamsMessageReceived;
                 try { await teams.DisconnectAsync().ConfigureAwait(false); } catch { }
                 try { teams.Dispose(); } catch { }
+                TeamsStateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
 

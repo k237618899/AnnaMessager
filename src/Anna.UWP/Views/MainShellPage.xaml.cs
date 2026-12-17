@@ -270,5 +270,14 @@ namespace Anna.UWP.Views
                 _vm.Groups.OpenGroupCommand.Execute(group);
             }
         }
+
+        private void TeamsList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var conv = e.ClickedItem as ConversationSummary;
+            if (conv != null && _vm != null)
+            {
+                _vm.OpenTeamsConversationCommand.Execute(conv);
+            }
+        }
     }
 }

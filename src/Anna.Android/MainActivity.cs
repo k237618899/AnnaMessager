@@ -26,7 +26,7 @@ namespace Anna.Android
         private ImageView _headerAvatar = null!;
         private TextView _headerTitle = null!;
         private TextView _headerStatus = null!;
-        private readonly Button[] _tabButtons = new Button[4];
+        private readonly Button[] _tabButtons = new Button[5];
         private EditText _searchBox = null!;
         private ListView _listView = null!;
         private LinearLayout _noRecentsPane = null!;
@@ -41,6 +41,7 @@ namespace Anna.Android
         private EditText _teamsTokenEdit = null!;
 
         private ConversationAdapter _chatAdapter = null!;
+        private ConversationAdapter _teamsAdapter = null!;
         private ContactAdapter _contactAdapter = null!;
         private GroupAdapter _groupAdapter = null!;
         private bool _syncingPrefs;
@@ -54,6 +55,7 @@ namespace Anna.Android
             _vm.PropertyChanged += OnMainPropertyChanged;
             _vm.ChatList.PropertyChanged += OnChatListPropertyChanged;
             _vm.ChatList.Conversations.CollectionChanged += OnCollectionChanged;
+            _vm.TeamsConversations.CollectionChanged += OnCollectionChanged;
             _vm.Contacts.Entries.CollectionChanged += OnCollectionChanged;
             _vm.Groups.Groups.CollectionChanged += OnCollectionChanged;
 
@@ -109,16 +111,17 @@ namespace Anna.Android
             header.AddView(exitBtn);
             root.AddView(header);
 
-            // 4 Focusable Tabs (Keys 1..4 or DPAD Left/Right)
+            // 5 Focusable Tabs (Keys 1..5 or DPAD Left/Right; MS-Teams hidden unless connected)
             var tabBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-            string[] tabLabels = { "1.Chat", "2.Frd", "3.Grp", "4.Set" };
-            for (var i = 0; i < 4; i++)
+            string[] tabLabels = { "1.Chat", "2.Frd", "3.Grp", "4.Set", "5.Tms" };
+            for (var i = 0; i < 5; i++)
             {
                 var idx = i;
                 var btn = new Button(this)
                 {
                     Text = tabLabels[i],
                     Focusable = true,
+                    Visibility = i == 4 ? ViewStates.Gone : ViewStates.Visible,
                     LayoutParameters = new LinearLayout.LayoutParams(0, Dp(32), 1f)
                 };
                 btn.SetTextSize(ComplexUnitType.Dip, 12.5f);
@@ -175,6 +178,7 @@ namespace Anna.Android
             root.AddView(_listView);
 
             _chatAdapter = new ConversationAdapter(this, _vm.ChatList.Conversations, () => _vm.Settings.LowBandwidthMode);
+            _teamsAdapter = new ConversationAdapter(this, _vm.TeamsConversations, () => _vm.Settings.LowBandwidthMode);
             _contactAdapter = new ContactAdapter(this, _vm.Contacts.Entries, () => _vm.Settings.LowBandwidthMode);
             _groupAdapter = new GroupAdapter(this, _vm.Groups.Groups, () => _vm.Settings.LowBandwidthMode);
 
@@ -324,8 +328,9 @@ namespace Anna.Android
 
         private void SwitchTab(int index)
         {
+            if (index == 4 && !_vm.IsTeamsConnected) index = 0;
             _vm.SelectedTabIndex = index;
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < 5; i++)
             {
                 _tabButtons[i].Selected = (i == index);
             }
@@ -340,13 +345,14 @@ namespace Anna.Android
             else
             {
                 _settingsPane.Visibility = ViewStates.Gone;
-                _searchBox.Visibility = ViewStates.Visible;
+                _searchBox.Visibility = index == 4 ? ViewStates.Gone : ViewStates.Visible;
                 _listView.Visibility = ViewStates.Visible;
                 _searchBox.Text = string.Empty;
 
                 if (index == 0) _listView.Adapter = _chatAdapter;
                 else if (index == 1) _listView.Adapter = _contactAdapter;
-                else _listView.Adapter = _groupAdapter;
+                else if (index == 2) _listView.Adapter = _groupAdapter;
+                else _listView.Adapter = _teamsAdapter;
                 UpdateNoRecentsHintVisibility();
             }
         }
@@ -405,6 +411,10 @@ namespace Anna.Android
             {
                 _vm.Groups.OpenGroupCommand.Execute(_vm.Groups.Groups[e.Position]);
             }
+            else if (_vm.SelectedTabIndex == 4 && e.Position < _vm.TeamsConversations.Count)
+            {
+                _vm.OpenTeamsConversationCommand.Execute(_vm.TeamsConversations[e.Position]);
+            }
         }
 
         private void OnListItemLongClick(object? sender, AdapterView.ItemLongClickEventArgs e)
@@ -441,6 +451,7 @@ namespace Anna.Android
                 if (keyCode == Keycode.Num2) { SwitchTab(1); return true; }
                 if (keyCode == Keycode.Num3) { SwitchTab(2); return true; }
                 if (keyCode == Keycode.Num4) { SwitchTab(3); return true; }
+                if (keyCode == Keycode.Num5 && _vm.IsTeamsConnected) { SwitchTab(4); return true; }
             }
 
             if (keyCode == Keycode.Menu)
@@ -492,6 +503,8 @@ namespace Anna.Android
             {
                 _headerTitle.Text = _vm.SelfDisplayName;
                 _headerStatus.Text = _vm.SelfHeaderSubtitle;
+                _tabButtons[4].Visibility = _vm.IsTeamsConnected ? ViewStates.Visible : ViewStates.Gone;
+                if (!_vm.IsTeamsConnected && _vm.SelectedTabIndex == 4) SwitchTab(0);
                 RefreshSelfAvatar();
             });
         }
@@ -514,6 +527,7 @@ namespace Anna.Android
             RunOnUiThread(() =>
             {
                 _chatAdapter.NotifyDataSetChanged();
+                _teamsAdapter.NotifyDataSetChanged();
                 _contactAdapter.NotifyDataSetChanged();
                 _groupAdapter.NotifyDataSetChanged();
                 UpdateNoRecentsHintVisibility();
@@ -550,6 +564,7 @@ namespace Anna.Android
             _vm.PropertyChanged -= OnMainPropertyChanged;
             _vm.ChatList.PropertyChanged -= OnChatListPropertyChanged;
             _vm.ChatList.Conversations.CollectionChanged -= OnCollectionChanged;
+            _vm.TeamsConversations.CollectionChanged -= OnCollectionChanged;
             _vm.Contacts.Entries.CollectionChanged -= OnCollectionChanged;
             _vm.Groups.Groups.CollectionChanged -= OnCollectionChanged;
             _vm.Dispose();
