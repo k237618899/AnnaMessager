@@ -21,6 +21,7 @@ namespace Anna.Android
     [Activity(Label = "Chat", ScreenOrientation = ScreenOrientation.Portrait, ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
     public sealed class ChatRoomActivity : Activity
     {
+        private const int OlderButtonId = 1000;
         private const int MessageListId = 1001;
         private const int FaceButtonId = 1004;
         private const int InputBoxId = 1002;
@@ -89,7 +90,13 @@ namespace Anna.Android
             _titleView.Ellipsize = TextUtils.TruncateAt.End;
             header.AddView(_titleView);
 
-            _olderBtn = new Button(this) { Text = "Older", Focusable = true };
+            _olderBtn = new Button(this)
+            {
+                Id = OlderButtonId,
+                Text = "Older",
+                Focusable = true,
+                NextFocusDownId = MessageListId
+            };
             _olderBtn.SetTextSize(ComplexUnitType.Dip, 12f);
             _olderBtn.SetAllCaps(false);
             _olderBtn.SetMinWidth(0);
@@ -99,7 +106,31 @@ namespace Anna.Android
             _olderBtn.SetTextColor(Color.White);
             _olderBtn.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             _olderBtn.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
-            _olderBtn.Click += async (_, __) => await _vm.LoadOlderHistoryAsync();
+            _olderBtn.Click += async (_, __) =>
+            {
+                if (!_olderBtn.Enabled) return;
+                _olderBtn.Enabled = false;
+                _olderBtn.Text = "...";
+                var beforeCount = _vm.Messages.Count;
+                try
+                {
+                    await _vm.LoadOlderHistoryAsync();
+                    var added = _vm.Messages.Count - beforeCount;
+                    if (added <= 0)
+                    {
+                        Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
+                    }
+                    else
+                    {
+                        Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
+                    }
+                }
+                finally
+                {
+                    _olderBtn.Text = "Older";
+                    _olderBtn.Enabled = true;
+                }
+            };
             header.AddView(_olderBtn);
             root.AddView(header);
 
@@ -111,6 +142,7 @@ namespace Anna.Android
                 DividerHeight = 1,
                 StackFromBottom = true,
                 TranscriptMode = TranscriptMode.Normal,
+                NextFocusUpId = OlderButtonId,
                 NextFocusDownId = InputBoxId,
                 LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f)
             };
