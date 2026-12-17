@@ -12,6 +12,8 @@
 
   <application
       android:allowBackup="true"
+      android:icon="@drawable/anna_avatar"
+      android:roundIcon="@drawable/anna_avatar"
       android:label="AnnaNext"
       android:usesCleartextTraffic="true"
       android:theme="@android:style/Theme.Material.Light.NoActionBar">
