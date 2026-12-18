@@ -61,6 +61,17 @@ namespace Anna.Core.Backends.Milky
                 throw new ArgumentException("ServerUrl is required.", nameof(profile));
 
             _httpBaseUrl = NormalizeHttpBase(profile.ServerUrl);
+            try
+            {
+                var resolvedHttp = await RedirectResolver.ResolveHttpUriAsync(new Uri(_httpBaseUrl), cancellationToken).ConfigureAwait(false);
+                if (resolvedHttp != null)
+                {
+                    _httpBaseUrl = resolvedHttp.ToString().TrimEnd('/');
+                }
+            }
+            catch
+            {
+            }
             var wsUri = ResolveEventWebSocketUri(profile, _httpBaseUrl);
             var headers = BuildAuthHeaders();
 

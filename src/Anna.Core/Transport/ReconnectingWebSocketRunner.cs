@@ -148,7 +148,8 @@ namespace Anna.Core.Transport
 
             try
             {
-                await transport.ConnectAsync(_targetUri, _headers, ct).ConfigureAwait(false);
+                var connectUri = await RedirectResolver.ResolveWebSocketUriAsync(_targetUri, ct).ConfigureAwait(false) ?? _targetUri;
+                await transport.ConnectAsync(connectUri, _headers, ct).ConfigureAwait(false);
                 TouchActivity();
                 _reconnectAttempt = 0;
                 SetState(ConnectionState.Connected, "Connected");
