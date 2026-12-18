@@ -37,7 +37,7 @@ namespace Anna.UWP.Views
                 _vm.PropertyChanged += OnMainViewModelPropertyChanged;
                 DataContext = _vm;
             }
-            SyncTeamsPivotVisibility(_vm.IsTeamsConnected);
+            SyncTeamsPivotVisibility(!_vm.IsHubMode && _vm.IsTeamsConnected);
             UwpAppServices.Current.BackgroundController.StatusChanged -= OnBackgroundStatusChanged;
             UwpAppServices.Current.BackgroundController.StatusChanged += OnBackgroundStatusChanged;
             await _vm.Settings.LoadAsync();
@@ -47,9 +47,17 @@ namespace Anna.UWP.Views
 
         private void OnMainViewModelPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MainViewModel.IsTeamsConnected) && _vm != null)
+            if ((e.PropertyName == nameof(MainViewModel.IsTeamsConnected) || e.PropertyName == nameof(MainViewModel.IsHubMode)) && _vm != null)
             {
-                UwpAppServices.Current.Dispatcher.Post(() => SyncTeamsPivotVisibility(_vm.IsTeamsConnected));
+                UwpAppServices.Current.Dispatcher.Post(() => SyncTeamsPivotVisibility(!_vm.IsHubMode && _vm.IsTeamsConnected));
+            }
+        }
+
+        private void PlatformFilterChip_Click(object sender, RoutedEventArgs e)
+        {
+            if (_vm != null && sender is FrameworkElement fe && fe.Tag is string code)
+            {
+                _vm.SelectPlatformFilterCommand.Execute(code);
             }
         }
 

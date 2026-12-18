@@ -29,6 +29,7 @@ namespace Anna.Android
         private readonly Button[] _tabButtons = new Button[5];
         private EditText _searchBox = null!;
         private ListView _listView = null!;
+        private TextView _platformFilterBar = null!;
         private LinearLayout _noRecentsPane = null!;
         private ScrollView _settingsPane = null!;
         private CheckBox _autoLoginCb = null!;
@@ -154,6 +155,21 @@ namespace Anna.Android
             _searchBox.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
             _searchBox.TextChanged += (_, __) => ApplySearchQuery(_searchBox.Text ?? string.Empty);
             root.AddView(_searchBox);
+
+            _platformFilterBar = new TextView(this)
+            {
+                Focusable = true,
+                Clickable = true,
+                TextSize = 11f,
+                Visibility = _vm.IsHubMode ? ViewStates.Visible : ViewStates.Gone
+            };
+            _platformFilterBar.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
+            _platformFilterBar.SetTextColor(Color.ParseColor("#5A458A"));
+            var density = Resources?.DisplayMetrics?.Density ?? 1f;
+            _platformFilterBar.SetPadding((int)(8 * density), (int)(4 * density), (int)(8 * density), (int)(4 * density));
+            _platformFilterBar.Click += (_, __) => CyclePlatformFilter();
+            root.AddView(_platformFilterBar);
+            UpdatePlatformFilterBar();
 
             // Native ListView (ideal for D-Pad navigation)
             _listView = new ListView(this)
@@ -328,7 +344,7 @@ namespace Anna.Android
 
         private void SwitchTab(int index)
         {
-            if (index == 4 && !_vm.IsTeamsConnected) index = 0;
+            if (index == 4 && (_vm.IsHubMode || !_vm.IsTeamsConnected)) index = 0;
             _vm.SelectedTabIndex = index;
             for (var i = 0; i < 5; i++)
             {
@@ -451,7 +467,8 @@ namespace Anna.Android
                 if (keyCode == Keycode.Num2) { SwitchTab(1); return true; }
                 if (keyCode == Keycode.Num3) { SwitchTab(2); return true; }
                 if (keyCode == Keycode.Num4) { SwitchTab(3); return true; }
-                if (keyCode == Keycode.Num5 && _vm.IsTeamsConnected) { SwitchTab(4); return true; }
+                if (keyCode == Keycode.Num5 && !_vm.IsHubMode && _vm.IsTeamsConnected) { SwitchTab(4); return true; }
+                if (keyCode == Keycode.Star && _vm.IsHubMode) { CyclePlatformFilter(); return true; }
             }
 
             if (keyCode == Keycode.Menu)
@@ -503,8 +520,13 @@ namespace Anna.Android
             {
                 _headerTitle.Text = _vm.SelfDisplayName;
                 _headerStatus.Text = _vm.SelfHeaderSubtitle;
-                _tabButtons[4].Visibility = _vm.IsTeamsConnected ? ViewStates.Visible : ViewStates.Gone;
-                if (!_vm.IsTeamsConnected && _vm.SelectedTabIndex == 4) SwitchTab(0);
+                _tabButtons[4].Visibility = (!_vm.IsHubMode && _vm.IsTeamsConnected) ? ViewStates.Visible : ViewStates.Gone;
+                if ((_vm.IsHubMode || !_vm.IsTeamsConnected) && _vm.SelectedTabIndex == 4) SwitchTab(0);
+                if (_platformFilterBar != null)
+                {
+                    _platformFilterBar.Visibility = _vm.IsHubMode ? ViewStates.Visible : ViewStates.Gone;
+                    UpdatePlatformFilterBar();
+                }
                 RefreshSelfAvatar();
             });
         }
@@ -573,6 +595,39 @@ namespace Anna.Android
 
         private int Dp(int dp) => (int)(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
 
+        private void CyclePlatformFilter()
+        {
+            if (!_vm.IsHubMode || _vm.PlatformFilters.Count == 0) return;
+            var currentIdx = -1;
+            for (var i = 0; i < _vm.PlatformFilters.Count; i++)
+            {
+                if (_vm.PlatformFilters[i].IsSelected)
+                {
+                    currentIdx = i;
+                    break;
+                }
+            }
+            var nextIdx = (currentIdx + 1) % _vm.PlatformFilters.Count;
+            _vm.SelectPlatformFilterCommand.Execute(_vm.PlatformFilters[nextIdx].Code);
+            UpdatePlatformFilterBar();
+        }
+
+        private void UpdatePlatformFilterBar()
+        {
+            if (_platformFilterBar == null) return;
+            var activeLabel = "All";
+            foreach (var chip in _vm.PlatformFilters)
+            {
+                if (chip.IsSelected)
+                {
+                    activeLabel = chip.Label;
+                    break;
+                }
+            }
+            var qrHint = string.IsNullOrEmpty(_vm.PlatformQrAlertText) ? string.Empty : $" | {_vm.PlatformQrAlertText}";
+            _platformFilterBar.Text = $"[*] Filter: {activeLabel}{qrHint}";
+        }
+
         private sealed class ConversationAdapter : BaseAdapter<ConversationSummary>
         {
             private readonly Context _ctx;
@@ -607,10 +662,11 @@ namespace Anna.Android
                     avatar.SetImageDrawable(null);
                     avatar.Visibility = ViewStates.Gone;
                 }
+                var platformPrefix = item.ShowPlatformBadge ? $"[{item.PlatformBadgeText}] " : string.Empty;
                 var pinPrefix = item.IsPinned ? "[Pin] " : string.Empty;
                 var mutePrefix = item.IsMuted ? "[Mute] " : string.Empty;
                 var unreadBadge = item.UnreadCount > 0 ? $" [{item.UnreadCount}]" : string.Empty;
-                titleTv.Text = pinPrefix + mutePrefix + item.Title + unreadBadge;
+                titleTv.Text = platformPrefix + pinPrefix + mutePrefix + item.Title + unreadBadge;
                 previewTv.Text = item.LastMessagePreview;
                 return row;
             }

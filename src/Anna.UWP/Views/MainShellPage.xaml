@@ -189,11 +189,49 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <TextBox
-                            Grid.Row="0"
-                            Margin="8"
-                            PlaceholderText="Search chats..."
-                            Text="{Binding ChatList.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <StackPanel Grid.Row="0">
+                            <TextBox
+                                Margin="8,8,8,4"
+                                PlaceholderText="Search chats..."
+                                Text="{Binding ChatList.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <ScrollViewer
+                                HorizontalScrollBarVisibility="Auto"
+                                HorizontalScrollMode="Enabled"
+                                VerticalScrollBarVisibility="Disabled"
+                                VerticalScrollMode="Disabled"
+                                Visibility="{Binding IsHubMode, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl Margin="8,0,8,4" ItemsSource="{Binding PlatformFilters}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button
+                                                Margin="0,0,6,0"
+                                                Padding="8,3"
+                                                Click="PlatformFilterChip_Click"
+                                                Content="{Binding Label}"
+                                                FontSize="11"
+                                                Tag="{Binding Code}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <Border
+                                Margin="8,0,8,4"
+                                Padding="8,4"
+                                Background="#FFF4E5"
+                                CornerRadius="4"
+                                Visibility="{Binding IsHubMode, Converter={StaticResource BoolToVis}}">
+                                <TextBlock
+                                    FontSize="11"
+                                    Foreground="#9A5B13"
+                                    Text="{Binding PlatformQrAlertText}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </Border>
+                        </StackPanel>
                         <ListView
                             x:Name="ChatListView"
                             Grid.Row="1"
@@ -236,15 +274,25 @@
                                             VerticalAlignment="Center"
                                             Background="#E5E7F0"
                                             CornerRadius="19">
-                                            <Ellipse Width="38" Height="38">
-                                                <Ellipse.Fill>
-                                                    <ImageBrush ImageSource="{Binding AvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
-                                                </Ellipse.Fill>
-                                            </Ellipse>
+                                            <Grid>
+                                                <TextBlock
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="14"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="#4A4E69"
+                                                    Text="{Binding DisplayInitial}" />
+                                                <Ellipse Width="38" Height="38">
+                                                    <Ellipse.Fill>
+                                                        <ImageBrush ImageSource="{Binding AvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                                                    </Ellipse.Fill>
+                                                </Ellipse>
+                                            </Grid>
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
@@ -257,8 +305,22 @@
                                                     Foreground="#765CA8"
                                                     Text="&#xE718;"
                                                     Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" />
-                                                <TextBlock
+                                                <Border
                                                     Grid.Column="1"
+                                                    Margin="0,0,5,0"
+                                                    Padding="5,1"
+                                                    VerticalAlignment="Center"
+                                                    Background="{Binding PlatformBadgeColorHex}"
+                                                    CornerRadius="4"
+                                                    Visibility="{Binding ShowPlatformBadge, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock
+                                                        FontSize="10"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="White"
+                                                        Text="{Binding PlatformBadgeText}" />
+                                                </Border>
+                                                <TextBlock
+                                                    Grid.Column="2"
                                                     FontSize="15"
                                                     FontWeight="SemiBold"
                                                     MaxLines="1"

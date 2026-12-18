@@ -19,7 +19,8 @@ namespace Anna.UWP.Views
             ProtocolCombo.ItemsSource = new[]
             {
                 BackendProtocol.OneBot11,
-                BackendProtocol.Milky
+                BackendProtocol.Milky,
+                BackendProtocol.AnnaHub
             };
         }
 

@@ -111,11 +111,13 @@ namespace Anna.Android
             _protocolSpinner.Adapter = new ArrayAdapter<string>(
                 this,
                 global::Android.Resource.Layout.SimpleSpinnerDropDownItem,
-                new[] { "OneBot 11 (LLBot / Lagrange)", "Milky (HTTP + WS)" });
+                new[] { "OneBot 11 (LLBot / Lagrange)", "Milky (HTTP + WS)", "AnnaHub (Unified Multi-IM)" });
             _protocolSpinner.ItemSelected += (_, e) =>
             {
                 if (_syncing) return;
-                _vm.Protocol = e.Position == 1 ? BackendProtocol.Milky : BackendProtocol.OneBot11;
+                _vm.Protocol = e.Position == 2
+                    ? BackendProtocol.AnnaHub
+                    : (e.Position == 1 ? BackendProtocol.Milky : BackendProtocol.OneBot11);
                 UpdateMilkyVisibility();
             };
             root.AddView(_protocolSpinner);
@@ -198,7 +200,7 @@ namespace Anna.Android
             _syncing = true;
             try
             {
-                _protocolSpinner.SetSelection(_vm.Protocol == BackendProtocol.Milky ? 1 : 0);
+                _protocolSpinner.SetSelection(_vm.Protocol == BackendProtocol.AnnaHub ? 2 : (_vm.Protocol == BackendProtocol.Milky ? 1 : 0));
                 _urlEdit.Text = _vm.ServerUrl;
                 _eventUrlEdit.Text = _vm.EventWebSocketUrl;
                 _tokenEdit.Text = _vm.AccessToken;
