@@ -82,9 +82,10 @@
 
 ## 第二步：在 OCI Ubuntu 部署 `teams_bridge.py`
 
-1. 安裝依賴與 `rclone`：
+1. 安裝依賴與**官方最新版** `rclone`（請勿使用 `apt install rclone`，Ubuntu/Debian 內建的 `v1.60.1-DEV` 與個人版 OneDrive 的 `my.microsoftpersonalcontent.com` 下載網域不相容會導致超時）：
    ```bash
-   sudo apt update && sudo apt install -y python3-pip rclone
+   sudo apt update && sudo apt install -y python3-pip curl
+   curl -fsSL https://rclone.org/install.sh | sudo bash
    pip3 install websockets
    ```
 2. 綁定您的**個人微軟帳號 OneDrive**（依畫面指示在電腦瀏覽器跑 `rclone authorize "onedrive"` 貼回 Token，命名遠端為 `onedrive`）：
@@ -103,7 +104,8 @@
    sudo systemctl enable --now teams-bridge
    sudo journalctl -u teams-bridge -f
    ```
-4. 記得在 OCI 防火牆 / 安全組放行 `11491/tcp`（建議套用 Cloudflare / Caddy / Nginx WSS 反向代理）。
+4. 記得在 OCI 防火牆 / 安全組放行 `11491/tcp`（建議套用 Cloudflare / Caddy / Nginx WSS 反向代理；若使用 Lucky STUN 301/307 壓平埠號，請確認 Cloudflare 網域已開啟小黃雲代理）。
+5. **中國大陸伺服器 / 透明代理注意事項**：`rclone` 下載個人版 OneDrive 內容時會連線 `my.microsoftpersonalcontent.com`，若處於 OpenClash 等透明代理環境，請確保該網域未誤判為 `DIRECT`；或於 `teams-bridge.service` 的 `[Service]` 加上 `Environment="HTTPS_PROXY=http://..."`。
 
 ---
 
