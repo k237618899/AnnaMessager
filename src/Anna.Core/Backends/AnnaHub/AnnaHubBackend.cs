@@ -115,6 +115,11 @@ namespace Anna.Core.Backends.AnnaHub
                 (string.Equals(absUri.Scheme, "http", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(absUri.Scheme, "https", StringComparison.OrdinalIgnoreCase)))
             {
+                if (_resolvedHttpOrigin != null &&
+                    !string.Equals(absUri.Authority, _resolvedHttpOrigin.Authority, StringComparison.OrdinalIgnoreCase))
+                {
+                    return absUri.AbsoluteUri;
+                }
                 targetUri = absUri;
             }
             else
@@ -176,10 +181,24 @@ namespace Anna.Core.Backends.AnnaHub
                 primary = platforms[0];
             }
 
+            var selfId = primary?.SelfId ?? "annahub";
+            var selfAvatar = string.Empty;
+            if (primary != null &&
+                string.Equals(primary.Platform, "qq", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(primary.SelfId))
+            {
+                var rawUid = ExtractNumericSuffix(primary.SelfId);
+                if (!string.IsNullOrEmpty(rawUid))
+                {
+                    selfAvatar = $"https://q1.qlogo.cn/g?b=qq&nk={rawUid}&s=640";
+                }
+            }
+
             var profile = new SelfProfile
             {
-                UserId = primary?.SelfId ?? "annahub",
-                Nickname = primary?.SelfName ?? primary?.DisplayName ?? "AnnaHub"
+                UserId = selfId,
+                Nickname = primary?.SelfName ?? primary?.DisplayName ?? "AnnaHub",
+                AvatarUrl = selfAvatar
             };
             CurrentUser = profile;
             return profile;
@@ -500,7 +519,8 @@ namespace Anna.Core.Backends.AnnaHub
                 var msgDto = evt.Data?.ToObject<HubMessageDto>();
                 if (msgDto != null)
                 {
-                    var key = new ConversationKey(ConversationType.Private, msgDto.ChatId ?? string.Empty);
+                    var convId = msgDto.ChatId ?? string.Empty;
+                    var key = new ConversationKey(InferConversationType(convId), convId);
                     var unified = MapMessage(msgDto, key);
                     MessageReceived?.Invoke(this, unified);
                 }
@@ -511,7 +531,7 @@ namespace Anna.Core.Backends.AnnaHub
                 var msgId = evt.Data?["message_id"]?.ToString() ?? string.Empty;
                 MessageRecalled?.Invoke(this, new MessageRecalledNotice
                 {
-                    Conversation = new ConversationKey(ConversationType.Private, chatId),
+                    Conversation = new ConversationKey(InferConversationType(chatId), chatId),
                     MessageId = msgId
                 });
             }
@@ -529,15 +549,26 @@ namespace Anna.Core.Backends.AnnaHub
         private UnifiedMessage MapMessage(HubMessageDto dto, ConversationKey fallbackKey)
         {
             var segments = AnnaHubSegmentMapper.ToUnifiedSegments(dto.Segments, url => ResolveMediaUri(url, false));
+            var senderAvatar = ResolveMediaUri(dto.SenderAvatarUrl, true);
+            if (string.IsNullOrEmpty(senderAvatar) &&
+                string.Equals(dto.Platform, "qq", StringComparison.OrdinalIgnoreCase))
+            {
+                var rawSender = ExtractNumericSuffix(dto.SenderId);
+                if (!string.IsNullOrEmpty(rawSender))
+                {
+                    senderAvatar = $"https://q1.qlogo.cn/g?b=qq&nk={rawSender}&s=100";
+                }
+            }
+            var chatId = !string.IsNullOrEmpty(dto.ChatId) ? dto.ChatId : fallbackKey.PeerId;
             return new UnifiedMessage
             {
                 MessageId = dto.MessageId ?? string.Empty,
-                Conversation = !string.IsNullOrEmpty(dto.ChatId)
-                    ? new ConversationKey(fallbackKey.Type, dto.ChatId)
-                    : fallbackKey,
+                Conversation = new ConversationKey(
+                    !string.IsNullOrEmpty(dto.ChatId) ? InferConversationType(chatId) : fallbackKey.Type,
+                    chatId),
                 SenderId = dto.SenderId ?? string.Empty,
                 SenderName = dto.SenderName ?? dto.SenderId ?? string.Empty,
-                SenderAvatarUrl = ResolveMediaUri(dto.SenderAvatarUrl, true),
+                SenderAvatarUrl = senderAvatar,
                 IsFromSelf = dto.IsOutgoing,
                 Timestamp = dto.Timestamp > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(dto.Timestamp)
@@ -546,6 +577,28 @@ namespace Anna.Core.Backends.AnnaHub
                 Segments = segments,
                 FallbackText = SegmentPreviewFormatter.BuildPreviewText(segments)
             };
+        }
+
+        private static ConversationType InferConversationType(string chatId)
+        {
+            if (!string.IsNullOrEmpty(chatId) &&
+                chatId.IndexOf(":group:", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return ConversationType.Group;
+            }
+            return ConversationType.Private;
+        }
+
+        private static string ExtractNumericSuffix(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return string.Empty;
+            var idx = id.LastIndexOf(':');
+            var part = idx >= 0 ? id.Substring(idx + 1) : id;
+            for (var i = 0; i < part.Length; i++)
+            {
+                if (part[i] < '0' || part[i] > '9') return string.Empty;
+            }
+            return part;
         }
 
         private void UpdatePlatforms(List<HubPlatformInfo> platforms)

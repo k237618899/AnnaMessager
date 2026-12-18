@@ -1055,9 +1055,14 @@ namespace Anna.Core.State
                     Key = key,
                     Title = ResolveDisplayTitleLocked(key, message.SenderName),
                     AvatarUrl = BuildAvatarUrl(key),
-                    IsMuted = key.Type == ConversationType.Group && _muteAllGroupsByDefault
+                    IsMuted = key.Type == ConversationType.Group && _muteAllGroupsByDefault,
+                    PlatformCode = ExtractPlatformCode(key.PeerId)
                 };
                 _conversations[key] = summary;
+            }
+            else if (string.IsNullOrEmpty(summary.PlatformCode))
+            {
+                summary.PlatformCode = ExtractPlatformCode(key.PeerId);
             }
 
             if (isLiveMessage || message.Timestamp >= summary.LastMessageTime)
@@ -1116,7 +1121,30 @@ namespace Anna.Core.State
                 return contact.DisplayName;
             }
 
+            if (!string.IsNullOrEmpty(key.PeerId) &&
+                key.PeerId.StartsWith("qq:private:", StringComparison.OrdinalIgnoreCase))
+            {
+                var altId = "qq:" + key.PeerId.Substring("qq:private:".Length);
+                if (_contactsById.TryGetValue(altId, out var altContact))
+                {
+                    return altContact.DisplayName;
+                }
+            }
+
             return !string.IsNullOrEmpty(senderFallback) ? senderFallback : key.PeerId;
+        }
+
+        private static string ExtractPlatformCode(string peerId)
+        {
+            if (string.IsNullOrEmpty(peerId)) return string.Empty;
+            var idx = peerId.IndexOf(':');
+            if (idx <= 0) return string.Empty;
+            var prefix = peerId.Substring(0, idx).ToLowerInvariant();
+            if (prefix == "qq" || prefix == "teams" || prefix == "whatsapp" || prefix == "line")
+            {
+                return prefix;
+            }
+            return string.Empty;
         }
 
         private static bool IsTeamsKey(ConversationKey key)
@@ -1357,9 +1385,27 @@ namespace Anna.Core.State
         private static string BuildAvatarUrl(ConversationKey key)
         {
             if (string.IsNullOrEmpty(key.PeerId) || IsTeamsKey(key)) return string.Empty;
+            var peer = key.PeerId;
+            if (peer.StartsWith("qq:group:", StringComparison.OrdinalIgnoreCase))
+            {
+                peer = peer.Substring("qq:group:".Length);
+            }
+            else if (peer.StartsWith("qq:private:", StringComparison.OrdinalIgnoreCase))
+            {
+                peer = peer.Substring("qq:private:".Length);
+            }
+            else if (peer.StartsWith("qq:", StringComparison.OrdinalIgnoreCase))
+            {
+                peer = peer.Substring("qq:".Length);
+            }
+            else if (peer.IndexOf(':') >= 0)
+            {
+                return string.Empty;
+            }
+
             return key.Type == ConversationType.Group
-                ? $"https://p.qlogo.cn/gh/{key.PeerId}/{key.PeerId}/100"
-                : $"https://q1.qlogo.cn/g?b=qq&nk={key.PeerId}&s=100";
+                ? $"https://p.qlogo.cn/gh/{peer}/{peer}/100"
+                : $"https://q1.qlogo.cn/g?b=qq&nk={peer}&s=100";
         }
 
         private async Task MarkRemoteReadSafeAsync(ConversationSummary summary)

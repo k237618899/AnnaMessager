@@ -224,7 +224,7 @@
                                 Padding="8,4"
                                 Background="#FFF4E5"
                                 CornerRadius="4"
-                                Visibility="{Binding IsHubMode, Converter={StaticResource BoolToVis}}">
+                                Visibility="{Binding PlatformQrAlertText, Converter={StaticResource NullOrEmptyToVis}}">
                                 <TextBlock
                                     FontSize="11"
                                     Foreground="#9A5B13"

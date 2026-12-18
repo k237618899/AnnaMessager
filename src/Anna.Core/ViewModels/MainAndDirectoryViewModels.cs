@@ -67,20 +67,15 @@ namespace Anna.Core.ViewModels
 
             LogoutCommand = new AsyncRelayCommand(LogoutAsync);
             RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
-            PlatformFilters = new ObservableCollection<HubPlatformFilterChip>
-            {
-                new HubPlatformFilterChip { Code = "all", Label = "All", IsSelected = true },
-                new HubPlatformFilterChip { Code = "qq", Label = "QQ", IsSelected = false },
-                new HubPlatformFilterChip { Code = "teams", Label = "Teams", IsSelected = false },
-                new HubPlatformFilterChip { Code = "whatsapp", Label = "WhatsApp", IsSelected = false },
-                new HubPlatformFilterChip { Code = "line", Label = "LINE", IsSelected = false }
-            };
+            PlatformFilters = new ObservableCollection<HubPlatformFilterChip>();
             SelectPlatformFilterCommand = new RelayCommand<string>(SelectPlatformFilter);
+            RebuildPlatformFilters();
 
             _store.ConnectionStateChanged += OnConnectionStateChanged;
             _store.SelfProfileUpdated += OnSelfProfileUpdated;
             _store.TeamsStateChanged += OnTeamsStateChanged;
             _store.ConversationsChanged += OnStoreConversationsChanged;
+            _store.HubPlatformsChanged += OnHubPlatformsChanged;
             SyncHeaderFromStore();
             RebuildTeamsConversations();
         }
@@ -248,9 +243,78 @@ namespace Anna.Core.ViewModels
             _navigation?.NavigateToLogin();
         }
 
+        private void OnHubPlatformsChanged(object sender, EventArgs e)
+        {
+            _dispatcher.Post(() =>
+            {
+                RebuildPlatformFilters();
+                OnPropertyChanged(nameof(IsHubMode));
+                OnPropertyChanged(nameof(PlatformQrAlertText));
+            });
+        }
+
+        private void RebuildPlatformFilters()
+        {
+            var current = ChatList.SelectedPlatformFilter ?? "all";
+            var desired = new List<HubPlatformFilterChip>
+            {
+                new HubPlatformFilterChip { Code = "all", Label = "All", IsSelected = string.Equals(current, "all", StringComparison.OrdinalIgnoreCase) }
+            };
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "all" };
+            var active = _store.ActiveHubPlatforms;
+            if (active != null)
+            {
+                foreach (var p in active)
+                {
+                    if (p == null || string.IsNullOrWhiteSpace(p.Platform)) continue;
+                    var code = p.Platform.ToLowerInvariant();
+                    if (!seen.Add(code)) continue;
+                    desired.Add(new HubPlatformFilterChip
+                    {
+                        Code = code,
+                        Label = FormatPlatformLabel(code),
+                        IsSelected = string.Equals(current, code, StringComparison.OrdinalIgnoreCase)
+                    });
+                }
+            }
+
+            if (!seen.Contains(current))
+            {
+                current = "all";
+                desired[0].IsSelected = true;
+                ChatList.SelectedPlatformFilter = "all";
+            }
+
+            PlatformFilters.Clear();
+            foreach (var chip in desired)
+            {
+                PlatformFilters.Add(chip);
+            }
+            OnPropertyChanged(nameof(SelectedPlatformFilter));
+        }
+
+        private static string FormatPlatformLabel(string code)
+        {
+            switch ((code ?? string.Empty).ToLowerInvariant())
+            {
+                case "qq": return "QQ";
+                case "teams": return "Teams";
+                case "whatsapp": return "WhatsApp";
+                case "line": return "LINE";
+                default: return code;
+            }
+        }
+
         private void OnSelfProfileUpdated(object sender, EventArgs e)
         {
-            _dispatcher.Post(SyncHeaderFromStore);
+            _dispatcher.Post(() =>
+            {
+                SyncHeaderFromStore();
+                RebuildPlatformFilters();
+                OnPropertyChanged(nameof(IsHubMode));
+                OnPropertyChanged(nameof(PlatformQrAlertText));
+            });
         }
 
         private void OnTeamsStateChanged(object sender, EventArgs e) => RebuildTeamsConversations();
@@ -323,6 +387,7 @@ namespace Anna.Core.ViewModels
             _store.SelfProfileUpdated -= OnSelfProfileUpdated;
             _store.TeamsStateChanged -= OnTeamsStateChanged;
             _store.ConversationsChanged -= OnStoreConversationsChanged;
+            _store.HubPlatformsChanged -= OnHubPlatformsChanged;
             ChatList.Dispose();
             Contacts.Dispose();
             Groups.Dispose();
