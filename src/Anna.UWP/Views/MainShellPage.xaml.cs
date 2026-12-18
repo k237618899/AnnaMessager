@@ -23,6 +23,7 @@ namespace Anna.UWP.Views
         public MainShellPage()
         {
             InitializeComponent();
+            SyncTeamsPivotVisibility(false);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -33,13 +34,41 @@ namespace Anna.UWP.Views
             {
                 _vm = UwpAppServices.Current.CreateMainViewModel();
                 _vm.ChatList.Conversations.CollectionChanged += OnConversationsCollectionChanged;
+                _vm.PropertyChanged += OnMainViewModelPropertyChanged;
                 DataContext = _vm;
             }
+            SyncTeamsPivotVisibility(_vm.IsTeamsConnected);
             UwpAppServices.Current.BackgroundController.StatusChanged -= OnBackgroundStatusChanged;
             UwpAppServices.Current.BackgroundController.StatusChanged += OnBackgroundStatusChanged;
             await _vm.Settings.LoadAsync();
             UpdateBackgroundStatusText();
             await _vm.EnsureConnectedOnStartupAsync();
+        }
+
+        private void OnMainViewModelPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(MainViewModel.IsTeamsConnected) && _vm != null)
+            {
+                UwpAppServices.Current.Dispatcher.Post(() => SyncTeamsPivotVisibility(_vm.IsTeamsConnected));
+            }
+        }
+
+        private void SyncTeamsPivotVisibility(bool show)
+        {
+            if (MainPivot == null || TeamsPivotItem == null) return;
+            var contains = MainPivot.Items.Contains(TeamsPivotItem);
+            if (show && !contains)
+            {
+                MainPivot.Items.Add(TeamsPivotItem);
+            }
+            else if (!show && contains)
+            {
+                if (MainPivot.SelectedItem == TeamsPivotItem)
+                {
+                    MainPivot.SelectedIndex = 0;
+                }
+                MainPivot.Items.Remove(TeamsPivotItem);
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)

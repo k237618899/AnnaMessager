@@ -57,5 +57,31 @@ namespace Anna.Core.Tests
 
             Assert.Equal("wss://203.0.113.10:55555/ob", resolved.ToString());
         }
+
+        [Fact]
+        public async Task ResolveAsync_DowngradesRedirectedHttpsToWs_WhenTargetPortIsPlaintext()
+        {
+            var input = new Uri("wss://lilia-ws.765283.xyz");
+            var resolved = await RedirectResolver.ResolveAsync(
+                input,
+                forWebSocket: true,
+                sendProbe: (u, _) =>
+                {
+                    if (u.Host == "lilia-ws.765283.xyz")
+                    {
+                        var r = new HttpResponseMessage((HttpStatusCode)307);
+                        r.Headers.Location = new Uri("https://liliad.765283.xyz:4702");
+                        return Task.FromResult(r);
+                    }
+                    if (u.Scheme == "https" && u.Host == "liliad.765283.xyz")
+                    {
+                        throw new HttpRequestException("TLS handshake failed");
+                    }
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.UpgradeRequired));
+                },
+                cancellationToken: CancellationToken.None);
+
+            Assert.Equal("ws://liliad.765283.xyz:4702/", resolved.ToString());
+        }
     }
 }

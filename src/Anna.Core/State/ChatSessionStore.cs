@@ -404,17 +404,23 @@ namespace Anna.Core.State
 
             lock (_syncRoot)
             {
-                foreach (var k in _contactsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                if (friends != null && friends.Count > 0)
                 {
-                    _contactsById.Remove(k);
+                    foreach (var k in _contactsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                    {
+                        _contactsById.Remove(k);
+                    }
+                    foreach (var f in friends) _contactsById[f.UserId] = f;
                 }
-                foreach (var f in friends) _contactsById[f.UserId] = f;
 
-                foreach (var k in _groupsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                if (groups != null && groups.Count > 0)
                 {
-                    _groupsById.Remove(k);
+                    foreach (var k in _groupsById.Keys.Where(id => !id.StartsWith(TeamsPeerPrefix, StringComparison.Ordinal)).ToList())
+                    {
+                        _groupsById.Remove(k);
+                    }
+                    foreach (var g in groups) _groupsById[g.GroupId] = g;
                 }
-                foreach (var g in groups) _groupsById[g.GroupId] = g;
 
                 foreach (var conv in _conversations.Values)
                 {
@@ -426,8 +432,14 @@ namespace Anna.Core.State
                 }
             }
 
-            await _repository.SaveContactsAsync(friends, cancellationToken).ConfigureAwait(false);
-            await _repository.SaveGroupsAsync(groups, cancellationToken).ConfigureAwait(false);
+            if (friends != null && friends.Count > 0)
+            {
+                await _repository.SaveContactsAsync(friends, cancellationToken).ConfigureAwait(false);
+            }
+            if (groups != null && groups.Count > 0)
+            {
+                await _repository.SaveGroupsAsync(groups, cancellationToken).ConfigureAwait(false);
+            }
             DirectoryUpdated?.Invoke(this, EventArgs.Empty);
             ConversationsChanged?.Invoke(this, EventArgs.Empty);
         }

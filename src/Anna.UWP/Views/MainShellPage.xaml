@@ -182,7 +182,7 @@
                 <ColumnDefinition x:Name="RightColumn" Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Pivot Grid.Column="0" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
+            <Pivot x:Name="MainPivot" Grid.Column="0" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
                 <PivotItem Header="Chats">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -397,7 +397,7 @@
                         </ListView>
                     </Grid>
                 </PivotItem>
-                <PivotItem Header="MS-Teams" Visibility="{Binding IsTeamsConnected, Converter={StaticResource BoolToVis}}">
+                <PivotItem x:Name="TeamsPivotItem" Header="MS-Teams">
                     <ListView
                         IsItemClickEnabled="True"
                         ItemClick="TeamsList_ItemClick"

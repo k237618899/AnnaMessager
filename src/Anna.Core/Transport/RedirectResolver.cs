@@ -52,37 +52,57 @@ namespace Anna.Core.Transport
 
             for (var hop = 0; hop < maxRedirects; hop++)
             {
+                HttpResponseMessage resp = null;
                 try
                 {
-                    using (var resp = await sendProbe(current, cancellationToken).ConfigureAwait(false))
-                    {
-                        var code = (int)resp.StatusCode;
-                        if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308)
-                        {
-                            break;
-                        }
-
-                        var location = resp.Headers.Location;
-                        if (location == null)
-                        {
-                            break;
-                        }
-
-                        var next = location.IsAbsoluteUri ? location : new Uri(current, location);
-                        if (string.IsNullOrEmpty(next.Query) && !string.IsNullOrEmpty(originalQuery))
-                        {
-                            var b = new UriBuilder(next) { Query = originalQuery.TrimStart('?') };
-                            next = b.Uri;
-                        }
-
-                        current = ToHttpScheme(next);
-                        originalScheme = next.Scheme;
-                    }
+                    resp = await sendProbe(current, cancellationToken).ConfigureAwait(false);
                 }
                 catch
                 {
-                    // Fall back gracefully to last known URI on probe timeout/network error.
+                    // If a redirected HTTPS target is actually plaintext HTTP/WS (common with STUN 301/307 rules),
+                    // retry once with http:// on the redirected host:port.
+                    if (hop > 0 && string.Equals(current.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var plainFallback = new UriBuilder(current) { Scheme = "http", Port = current.IsDefaultPort ? -1 : current.Port }.Uri;
+                        try
+                        {
+                            using (var plainResp = await sendProbe(plainFallback, cancellationToken).ConfigureAwait(false))
+                            {
+                                current = plainFallback;
+                                originalScheme = "http";
+                                break;
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    }
                     break;
+                }
+
+                using (resp)
+                {
+                    var code = (int)resp.StatusCode;
+                    if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308)
+                    {
+                        break;
+                    }
+
+                    var location = resp.Headers.Location;
+                    if (location == null)
+                    {
+                        break;
+                    }
+
+                    var next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                    if (string.IsNullOrEmpty(next.Query) && !string.IsNullOrEmpty(originalQuery))
+                    {
+                        var b = new UriBuilder(next) { Query = originalQuery.TrimStart('?') };
+                        next = b.Uri;
+                    }
+
+                    current = ToHttpScheme(next);
+                    originalScheme = next.Scheme;
                 }
             }
 
