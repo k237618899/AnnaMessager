@@ -90,6 +90,7 @@ namespace Anna.Core.State
         public event EventHandler TeamsStateChanged;
 
         public bool IsTeamsConnected => _teamsBackend != null && _teamsBackend.ConnectionState == ConnectionState.Connected;
+        public string TeamsStatusText { get; private set; } = string.Empty;
 
         public void ApplyPreferences(AppPreferences preferences)
         {
@@ -1046,6 +1047,15 @@ namespace Anna.Core.State
         public Task RefreshTeamsAsync(CancellationToken cancellationToken = default(CancellationToken))
             => ReconcileTeamsBridgeAsync(forceRefresh: true, cancellationToken: cancellationToken);
 
+        private void OnTeamsBackendStateChanged(object sender, ConnectionChangedNotice notice)
+        {
+            if (notice == null) return;
+            TeamsStatusText = string.IsNullOrEmpty(notice.Reason)
+                ? $"Teams: {notice.State}"
+                : $"Teams: {notice.State} ({notice.Reason})";
+            TeamsStateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         private async Task ReconcileTeamsBridgeAsync(bool forceRefresh = false, CancellationToken cancellationToken = default(CancellationToken))
         {
             if (_disposed) return;
@@ -1058,11 +1068,17 @@ namespace Anna.Core.State
                     await DisconnectTeamsAsync().ConfigureAwait(false);
                     RemoveTeamsEntries();
                     _activeTeamsConfigKey = string.Empty;
+                    TeamsStatusText = _enableTeamsBridge ? "Teams: Please enter Bridge URL" : "Teams: Disabled";
+                    TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     return;
                 }
 
                 var desiredKey = $"{_teamsBridgeUrl}|{_teamsBridgeToken}";
-                if (_teamsBackend == null || !string.Equals(_activeTeamsConfigKey, desiredKey, StringComparison.Ordinal))
+                var needsReconnect = _teamsBackend == null ||
+                                     !string.Equals(_activeTeamsConfigKey, desiredKey, StringComparison.Ordinal) ||
+                                     _teamsBackend.ConnectionState == ConnectionState.Disconnected ||
+                                     _teamsBackend.ConnectionState == ConnectionState.Faulted;
+                if (needsReconnect)
                 {
                     await DisconnectTeamsAsync().ConfigureAwait(false);
                     RemoveTeamsEntries();
@@ -1075,16 +1091,23 @@ namespace Anna.Core.State
                     };
                     var teams = _backendFactory.Create(BackendProtocol.OneBot11);
                     teams.MessageReceived += OnTeamsMessageReceived;
+                    teams.ConnectionStateChanged += OnTeamsBackendStateChanged;
                     _teamsBackend = teams;
                     _activeTeamsConfigKey = desiredKey;
+                    TeamsStatusText = "Teams: Connecting...";
+                    TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     try
                     {
                         await teams.ConnectAsync(profile, cancellationToken).ConfigureAwait(false);
                         await SyncTeamsDirectoryAndChatsAsync(teams, cancellationToken).ConfigureAwait(false);
+                        TeamsStatusText = "Teams: Connected";
                         TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        _activeTeamsConfigKey = string.Empty;
+                        TeamsStatusText = $"Teams failed: {ex.Message}";
+                        TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     }
                 }
                 else if (forceRefresh && _teamsBackend != null)
@@ -1092,9 +1115,13 @@ namespace Anna.Core.State
                     try
                     {
                         await SyncTeamsDirectoryAndChatsAsync(_teamsBackend, cancellationToken).ConfigureAwait(false);
+                        TeamsStatusText = "Teams: Connected";
+                        TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        TeamsStatusText = $"Teams sync failed: {ex.Message}";
+                        TeamsStateChanged?.Invoke(this, EventArgs.Empty);
                     }
                 }
             }
@@ -1111,6 +1138,7 @@ namespace Anna.Core.State
             if (teams != null)
             {
                 teams.MessageReceived -= OnTeamsMessageReceived;
+                teams.ConnectionStateChanged -= OnTeamsBackendStateChanged;
                 try { await teams.DisconnectAsync().ConfigureAwait(false); } catch { }
                 try { teams.Dispose(); } catch { }
                 TeamsStateChanged?.Invoke(this, EventArgs.Empty);

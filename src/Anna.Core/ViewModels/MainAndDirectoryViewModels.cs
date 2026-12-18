@@ -28,6 +28,7 @@ namespace Anna.Core.ViewModels
         private string _selfHeaderSubtitle = "Disconnected";
         private int _selectedTabIndex;
         private bool _isTeamsConnected;
+        private string _teamsStatusText = string.Empty;
 
         public MainViewModel(
             ChatSessionStore store,
@@ -72,6 +73,12 @@ namespace Anna.Core.ViewModels
         {
             get => _isTeamsConnected;
             private set => SetProperty(ref _isTeamsConnected, value);
+        }
+
+        public string TeamsStatusText
+        {
+            get => _teamsStatusText;
+            private set => SetProperty(ref _teamsStatusText, value);
         }
 
         public ConnectionState ConnectionState
@@ -207,12 +214,14 @@ namespace Anna.Core.ViewModels
         private void RebuildTeamsConversations()
         {
             var connected = _store.IsTeamsConnected;
+            var status = _store.TeamsStatusText ?? string.Empty;
             var teamsList = _store.GetConversationsSnapshot()
                 .Where(c => !string.IsNullOrEmpty(c.Key.PeerId) && c.Key.PeerId.StartsWith("teams:", StringComparison.Ordinal))
                 .ToList();
             _dispatcher.Post(() =>
             {
                 IsTeamsConnected = connected;
+                TeamsStatusText = status;
                 TeamsConversations.Clear();
                 foreach (var c in teamsList) TeamsConversations.Add(c);
             });
@@ -515,6 +524,7 @@ namespace Anna.Core.ViewModels
         private readonly IUiDispatcher _dispatcher;
         private readonly ChatSessionStore _store;
         private AppPreferences _preferences = new AppPreferences();
+        private string _statusText = string.Empty;
 
         public SettingsViewModel(ISettingsStore settings, IUiDispatcher dispatcher = null, ChatSessionStore store = null)
         {
@@ -592,6 +602,12 @@ namespace Anna.Core.ViewModels
 
         public AsyncRelayCommand SaveCommand { get; }
 
+        public string StatusText
+        {
+            get => _statusText;
+            private set => SetProperty(ref _statusText, value);
+        }
+
         public async Task LoadAsync()
         {
             var prefs = await _settings.GetPreferencesAsync();
@@ -613,10 +629,11 @@ namespace Anna.Core.ViewModels
             });
         }
 
-        public Task SaveAsync()
+        public async Task SaveAsync()
         {
             _store?.ApplyPreferences(_preferences);
-            return _settings.SavePreferencesAsync(_preferences);
+            await _settings.SavePreferencesAsync(_preferences);
+            _dispatcher.Post(() => StatusText = $"Saved ({DateTime.Now:HH:mm:ss})");
         }
     }
 }
