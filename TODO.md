@@ -1,9 +1,10 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
-## 已完成里程碑 (v1.0.13)
+## 已完成里程碑 (v1.0.17)
 
 - [x] **核心協定與架構分離**：建立純 `Anna.Core`（`netstandard1.4` + `net10.0`），統一 OneBot v11 WS 與 Milky 抽象介面。
-- [x] **低記憶體最佳化**：UWP 圖片解碼寬度限制 (`DecodePixelWidth`)、快取容量上限與圖片點擊重試＋詳細除錯彈窗。
+- [x] **STUN 301/307 壓平埠號與自動降級重連**：支援家用 STUN 動態換埠重定向解析，對重定向至明文埠之 `https://` / `wss://` 自動回退 `ws://`；Teams Bridge 亦完整共用此重連與解析流程。
+- [x] **低記憶體最佳化與目錄保護**：UWP 圖片解碼寬度限制 (`DecodePixelWidth`)、快取容量上限、圖片點擊重試＋除錯彈窗，以及後端異常空清單 (`retcode=1200`) 時保留本地目錄快取。
 - [x] **多媒體完整支援**：
   - [x] 多層巢狀轉發 (`Forward`) 預覽與圖片載入。
   - [x] 語音訊息播放（含本地 `Base64Data`／`ftyp` M4A 與後端 `get_msg` 自動補齊）。
@@ -15,7 +16,7 @@
   - [x] 群組／私聊單獨靜音與「預設靜音所有群組」開關。
   - [x] 背景通知雙模式切換開關（模式 A：`ExtendedExecutionSession` 即時保活 / 模式 B：`TimeTrigger` 每 15 分鐘定時輪詢）。
 - [x] **FFmpeg 雲端媒體代理**：Docker Compose / systemd 常駐腳本與限流環境變數支援。
-- [x] **Microsoft Teams 雙開橋接**：`tools/teams-bridge` + 設定頁開關，支援 QQ 與公司 Teams 雙開與專屬 `MS-Teams` 分頁（未連線自動隱藏）。
+- [x] **Microsoft Teams 雙開橋接與 UI 完善**：`tools/teams-bridge`（支援 OneDrive UTF-8 BOM 解析、`rclone` 非阻塞逾時保護、圖片/Emoji 解析與自身回流自動識別）+ 端側 `MS-Teams` 專屬分頁（未連線自動隱藏、增量更新無閃爍、首字母圓形頭像、保存即時回饋與氣泡去重）。
 - [x] **多帳號快取隔離**：依登入帳號 `UserId` 隔離本地聊天／聯絡人快取目錄，切換帳號或後端不再殘留舊帳號資料。
 
 ---
@@ -24,7 +25,7 @@
 
 ### 近期實機驗證與文件
 - [x] 在 **Android 實體翻蓋機**（Sharp AQUOS Keitai 3 / SH-02L）安裝 `com.annanext.flip-Signed.apk`，完成直向鎖定、D-Pad 與 `dp` 介面適配並補充去識別化截圖至 README。
-- [ ] 在 Lumia 950 XL (`v1.0.13.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
+- [ ] 在 Lumia 950 XL (`v1.0.17.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
 
 ### 功能改進（計畫中）
 - [ ] **背景即時推送進階版（模式 C）**：研究將底層 WebSocket 改寫至 UWP `StreamSocket` + `ControlChannelTrigger`，嘗試在不依賴商店 WNS 的前提下於 WP10M 實現低耗電即時推送。
