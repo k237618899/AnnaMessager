@@ -8,6 +8,7 @@ and writes outgoing messages to /AnnaTeamsBridge/outbox/*.json for Power Automat
 """
 
 import asyncio
+import base64
 import collections
 import hashlib
 import html
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -470,32 +472,161 @@ class TeamsState:
         for ws in dead:
             self.clients.discard(ws)
 
-    async def send_outgoing(self, chat_id: str, text: str) -> Tuple[bool, int]:
+    async def send_outgoing(self, chat_id: str, plain_text: str, graph_body: Dict[str, Any]) -> Tuple[bool, int]:
         ts_ms = int(time.time() * 1000)
-        fname = f"outbox/msg_{ts_ms}_{stable_int_id(text) % 10000}.json"
-        payload = json.dumps({"chatId": chat_id, "text": text}, ensure_ascii=False)
+        fname = f"outbox/msg_{ts_ms}_{stable_int_id(plain_text or 'media') % 10000}.json"
+        payload = json.dumps(
+            {"chatId": chat_id, "text": plain_text, "graphBody": graph_body},
+            ensure_ascii=False,
+        )
         ok = await asyncio.to_thread(self.storage.write_text, fname, payload)
-        if ok and text.strip():
-            self.recent_outgoing.append((chat_id, text.strip(), time.time()))
+        if ok and plain_text.strip():
+            self.recent_outgoing.append((chat_id, plain_text.strip(), time.time()))
         return ok, ts_ms
 
 
-def extract_plain_text(msg_param: Any) -> str:
+QQ_FACE_EMOJI: Dict[str, str] = {
+    "0": "😮", "1": "😣", "2": "😍", "3": "😳", "4": "😎", "5": "😭", "6": "☺️",
+    "7": "🤐", "8": "😴", "9": "😭", "10": "😳", "11": "😡", "12": "😜", "13": "😁",
+    "14": "🙂", "15": "😞", "16": "😎", "18": "😫", "19": "🤮", "20": "🤭", "21": "😊",
+    "22": "🙄", "23": "😤", "24": "😋", "25": "😪", "26": "😨", "27": "😓", "28": "😄",
+    "29": "😌", "30": "😤", "31": "🤬", "32": "❓", "33": "🤫", "34": "😵", "35": "😖",
+    "36": "💀", "37": "🔨", "38": "👋", "39": "😅", "40": "🤧", "41": "💣", "42": "💩",
+    "43": "🐛", "46": "🐷", "49": "🤗", "50": "🥺", "53": "🍰", "54": "⚡", "55": "💣",
+    "56": "🔪", "57": "⚽", "59": "💩", "60": "☕", "61": "🍚", "63": "🌹", "64": "🥀",
+    "66": "❤️", "67": "💔", "69": "🎁", "74": "☀️", "75": "🌙", "76": "👍", "77": "👎",
+    "78": "🤝", "79": "✌️", "85": "💋", "86": "😖", "89": "🍉", "96": "😰", "97": "😅",
+    "98": "🤧", "99": "👏", "100": "😳", "101": "😏", "102": "😤", "103": "😤", "104": "🥱",
+    "105": "😒", "106": "🥺", "107": "🥹", "108": "😈", "109": "😘", "110": "😨", "111": "🥺",
+    "112": "🔪", "113": "🍺", "114": "🏀", "115": "🏓", "116": "💋", "118": "🙏", "119": "😏",
+    "120": "✊", "121": "🤞", "122": "🤟", "123": "🙅", "124": "👌", "125": "🥰", "126": "😡",
+    "127": "💫", "128": "🙇", "129": "👀", "136": "🎊", "137": "🧨", "138": "🏮", "140": "🎤",
+    "144": "🎉", "145": "🙏", "146": "💢", "147": "🍭", "148": "🍼", "151": "✈️", "158": "💵",
+    "168": "💊", "169": "🔫", "171": "🍵", "172": "😜", "173": "😭", "174": "😒", "175": "😏",
+    "176": "🤓", "177": "😵", "178": "😜", "179": "🤩", "180": "😳", "181": "😏", "182": "😂",
+    "183": "🧐", "185": "🐴", "187": "👻", "190": "🌹", "192": "🧧", "193": "😊", "201": "👍",
+    "203": "🤗", "212": "😳", "262": "😨", "264": "🤦", "265": "🙄", "266": "🤭", "267": "🙏",
+    "268": "❓", "270": "😏", "271": "😭", "272": "😴", "277": "🐶", "281": "😒", "282": "🤝",
+    "284": "😢", "285": "🥰", "287": "🥳", "289": "🤩", "293": "🐟", "294": "🙏", "297": "🙏",
+    "298": "💪", "299": "🥹", "305": "🥳", "306": "🫶", "307": "🫡", "311": "🤯", "312": "🥳",
+    "314": "🧐", "317": "🫥", "318": "🥹", "319": "🫠", "320": "🫣", "324": "🫠", "326": "🤐",
+}
+
+
+def _sniff_image_mime(raw: bytes) -> str:
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
+def _resolve_image_b64(src: str) -> Optional[Tuple[str, str]]:
+    if not src:
+        return None
+    if src.startswith("base64://"):
+        b64_raw = src[9:].strip()
+        try:
+            raw = base64.b64decode(b64_raw)
+            return base64.b64encode(raw).decode("ascii"), _sniff_image_mime(raw)
+        except Exception:
+            return None
+    if src.startswith("http://") or src.startswith("https://"):
+        try:
+            req = urllib.request.Request(
+                src,
+                headers={"User-Agent": "Mozilla/5.0", "Referer": "https://im.qq.com/"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read(8 * 1024 * 1024)
+            if not raw:
+                return None
+            return base64.b64encode(raw).decode("ascii"), _sniff_image_mime(raw)
+        except Exception as exc:
+            log.warning("Failed fetching sticker/image URL (%s): %s", src[:80], exc)
+            return None
+    return None
+
+
+def build_outgoing_payload(msg_param: Any) -> Tuple[str, Optional[Dict[str, Any]]]:
     if isinstance(msg_param, str):
-        return msg_param
-    if isinstance(msg_param, list):
-        parts = []
-        for seg in msg_param:
-            if not isinstance(seg, dict):
-                continue
-            stype = seg.get("type")
-            data = seg.get("data") or {}
-            if stype == "text":
-                parts.append(str(data.get("text") or ""))
-            elif stype == "at":
-                parts.append(f"@{data.get('name') or data.get('qq') or ''}")
-        return "".join(parts)
-    return str(msg_param or "")
+        text = msg_param
+        if not text:
+            return "", None
+        return text, {"body": {"contentType": "text", "content": text}}
+
+    if not isinstance(msg_param, list):
+        text = str(msg_param or "")
+        if not text:
+            return "", None
+        return text, {"body": {"contentType": "text", "content": text}}
+
+    plain_parts: List[str] = []
+    html_parts: List[str] = []
+    hosted_contents: List[Dict[str, Any]] = []
+
+    for seg in msg_param:
+        if not isinstance(seg, dict):
+            continue
+        stype = seg.get("type")
+        data = seg.get("data") or {}
+        if stype == "text":
+            t = str(data.get("text") or "")
+            plain_parts.append(t)
+            html_parts.append(html.escape(t).replace("\n", "<br/>"))
+        elif stype == "at":
+            at_str = f"@{data.get('name') or data.get('qq') or ''}"
+            plain_parts.append(at_str)
+            html_parts.append(html.escape(at_str))
+        elif stype == "face":
+            fid = str(data.get("id") or "").strip()
+            emoji_str = QQ_FACE_EMOJI.get(fid, f"[QQ表情#{fid}]")
+            plain_parts.append(emoji_str)
+            html_parts.append(html.escape(emoji_str))
+        elif stype == "image":
+            src = str(data.get("file") or data.get("url") or "").strip()
+            resolved = _resolve_image_b64(src)
+            if resolved:
+                b64_str, mime = resolved
+                cid_num = str(len(hosted_contents) + 1)
+                hosted_contents.append(
+                    {
+                        "@microsoft.graph.temporaryId": cid_num,
+                        "contentBytes": b64_str,
+                        "contentType": mime,
+                    }
+                )
+                plain_parts.append("[圖片]")
+                html_parts.append(
+                    f'<img src="../hostedContents/{cid_num}/$value" style="max-width:320px;vertical-align:bottom;" />'
+                )
+            else:
+                plain_parts.append("[圖片]")
+                html_parts.append("[圖片]")
+
+    plain_text = "".join(plain_parts)
+    if not plain_text and not hosted_contents:
+        return "", None
+
+    if hosted_contents:
+        return plain_text or "[圖片]", {
+            "body": {
+                "contentType": "html",
+                "content": f"<p>{''.join(html_parts)}</p>",
+            },
+            "hostedContents": hosted_contents,
+        }
+
+    return plain_text, {
+        "body": {
+            "contentType": "text",
+            "content": plain_text,
+        }
+    }
 
 
 async def handle_ws(websocket: Any, state: TeamsState) -> None:
@@ -586,13 +717,13 @@ async def handle_ws(websocket: Any, state: TeamsState) -> None:
             elif action in ("send_private_msg", "send_group_msg", "send_msg"):
                 peer_int = int(params.get("user_id") or params.get("group_id") or 0)
                 cid = state.id_to_chat.get(peer_int)
-                text = extract_plain_text(params.get("message"))
-                if not cid or not text:
+                plain_text, graph_body = await asyncio.to_thread(build_outgoing_payload, params.get("message"))
+                if not cid or graph_body is None:
                     retcode = 1400
                     status = "failed"
                     data = None
                 else:
-                    ok, msg_id = await state.send_outgoing(cid, text)
+                    ok, msg_id = await state.send_outgoing(cid, plain_text, graph_body)
                     if ok:
                         data = {"message_id": msg_id}
                     else:

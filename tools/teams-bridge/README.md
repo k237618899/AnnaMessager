@@ -60,21 +60,15 @@
        "type": "object",
        "properties": {
          "chatId": { "type": "string" },
-         "text": { "type": "string" }
+         "text": { "type": "string" },
+         "graphBody": { "type": "object" }
        }
      }
      ```
 3. **動作 2**：`Microsoft Teams` → **`发送 Microsoft Graph HTTP 请求`**
    - **URI**：`https://graph.microsoft.com/v1.0/me/chats/@{body('分析_JSON')?['chatId']}/messages`
    - **方法**：`POST`
-   - **正文（Body）**：
-     ```json
-     {
-       "body": {
-         "content": "@{body('分析_JSON')?['text']}"
-       }
-     }
-     ```
+   - **正文（Body）**：直接填動態內容 **`graphBody`**（即 `@{body('分析_JSON')?['graphBody']}`，支援純文字、QQ 系統表情轉換後的 Emoji，以及透過 `hostedContents` 內嵌發送收藏表情與圖片！）
 4. **動作 3**：`OneDrive`（個人版）→ **`删除文件`**
    - **文件**：觸發器的動態內容 **`文件标识符（Id）`**（發完即刪，保持資料夾整潔）。
 
