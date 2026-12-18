@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -42,6 +43,8 @@ SELF_DISPLAY_NAME = os.environ.get("SELF_NAME", "Teams User")
 
 # Storage mode: either RCLONE_REMOTE="onedrive:AnnaTeamsBridge" OR local BRIDGE_DIR="/path/to/AnnaTeamsBridge"
 RCLONE_REMOTE = os.environ.get("RCLONE_REMOTE", "").rstrip("/")
+RCLONE_TIMEOUT_SEC = float(os.environ.get("RCLONE_TIMEOUT_SEC", "30"))
+RCLONE_EXTRA_ARGS = shlex.split(os.environ.get("RCLONE_EXTRA_ARGS", ""))
 BRIDGE_DIR = Path(os.environ.get("BRIDGE_DIR", "/opt/teams-bridge/data"))
 POLL_INTERVAL = float(os.environ.get("POLL_INTERVAL_SEC", "5"))
 
@@ -88,53 +91,94 @@ def parse_iso_unix(ts: Optional[str]) -> int:
 class StorageBackend:
     """Abstracts reading/writing JSON files from either rclone remote or local directory."""
 
+    @staticmethod
+    def _rclone_cmd(*args: str) -> List[str]:
+        return ["rclone", *RCLONE_EXTRA_ARGS, *args]
+
     def read_text(self, rel_path: str) -> Optional[str]:
         if RCLONE_REMOTE:
             target = f"{RCLONE_REMOTE}/{rel_path.lstrip('/')}"
-            res = subprocess.run(
-                ["rclone", "cat", target],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=20,
-            )
+            try:
+                res = subprocess.run(
+                    self._rclone_cmd("cat", target),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=RCLONE_TIMEOUT_SEC,
+                )
+            except subprocess.TimeoutExpired:
+                log.warning("rclone cat timed out after %.0fs (%s)", RCLONE_TIMEOUT_SEC, target)
+                return None
+            except Exception as exc:
+                log.warning("rclone cat error (%s): %s", target, exc)
+                return None
             if res.returncode == 0:
                 return res.stdout
+            if res.stderr.strip():
+                log.warning("rclone cat failed (%s): %s", target, res.stderr.strip())
             return None
         path = BRIDGE_DIR / rel_path
         if path.exists():
             return path.read_text(encoding="utf-8")
         return None
 
-    def list_dir(self, rel_dir: str) -> List[str]:
+    def list_dir_modtimes(self, rel_dir: str) -> Dict[str, str]:
         if RCLONE_REMOTE:
             target = f"{RCLONE_REMOTE}/{rel_dir.strip('/')}"
-            res = subprocess.run(
-                ["rclone", "lsf", "--files-only", target],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=20,
-            )
-            if res.returncode == 0:
-                return [line.strip() for line in res.stdout.splitlines() if line.strip()]
-            return []
+            try:
+                res = subprocess.run(
+                    self._rclone_cmd("lsf", "--files-only", "--format", "pt", "--separator", "|", target),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=RCLONE_TIMEOUT_SEC,
+                )
+            except subprocess.TimeoutExpired:
+                log.warning("rclone lsf timed out after %.0fs (%s)", RCLONE_TIMEOUT_SEC, target)
+                return {}
+            except Exception as exc:
+                log.warning("rclone lsf error (%s): %s", target, exc)
+                return {}
+            if res.returncode != 0:
+                if res.stderr.strip():
+                    log.warning("rclone lsf failed (%s): %s", target, res.stderr.strip())
+                return {}
+            result: Dict[str, str] = {}
+            for line in res.stdout.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if "|" in line:
+                    name, modtime = line.split("|", 1)
+                    result[name.strip()] = modtime.strip()
+                else:
+                    result[line] = ""
+            return result
         d = BRIDGE_DIR / rel_dir
         if not d.exists():
-            return []
-        return [p.name for p in d.iterdir() if p.is_file()]
+            return {}
+        return {p.name: str(p.stat().st_mtime_ns) for p in d.iterdir() if p.is_file()}
 
     def write_text(self, rel_path: str, content: str) -> bool:
         if RCLONE_REMOTE:
             target = f"{RCLONE_REMOTE}/{rel_path.lstrip('/')}"
-            res = subprocess.run(
-                ["rclone", "rcat", target],
-                input=content,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=20,
-            )
+            try:
+                res = subprocess.run(
+                    self._rclone_cmd("rcat", target),
+                    input=content,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=RCLONE_TIMEOUT_SEC,
+                )
+            except subprocess.TimeoutExpired:
+                log.warning("rclone rcat timed out after %.0fs (%s)", RCLONE_TIMEOUT_SEC, target)
+                return False
+            except Exception as exc:
+                log.warning("rclone rcat error (%s): %s", target, exc)
+                return False
             if res.returncode != 0:
                 log.warning("rclone rcat failed (%s): %s", target, res.stderr.strip())
                 return False
@@ -153,6 +197,7 @@ class TeamsState:
         self.chat_to_id: Dict[str, int] = {}
         self.chat_titles: Dict[str, str] = {}
         self.messages_by_chat: Dict[str, List[Dict[str, Any]]] = {}
+        self.msg_modtimes: Dict[str, str] = {}
         self.seen_msg_ids: Set[str] = set()
         self.initialized = False
         self.clients: Set[Any] = set()
@@ -209,7 +254,7 @@ class TeamsState:
         return ev
 
     async def poll_once(self) -> None:
-        raw_chats = self.storage.read_text("chats.json")
+        raw_chats = await asyncio.to_thread(self.storage.read_text, "chats.json")
         if not raw_chats:
             return
         try:
@@ -223,7 +268,7 @@ class TeamsState:
             return
 
         # Also read per-chat message dumps if Flow 1 writes them into /AnnaTeamsBridge/msgs/
-        msg_files = set(self.storage.list_dir("msgs"))
+        msg_files = await asyncio.to_thread(self.storage.list_dir_modtimes, "msgs")
         new_events: List[Dict[str, Any]] = []
 
         for c in chat_list:
@@ -251,15 +296,26 @@ class TeamsState:
             msgs: List[Dict[str, Any]] = []
             fname = safe_chat_filename(chat_id)
             if fname in msg_files:
-                raw_m = self.storage.read_text(f"msgs/{fname}")
-                if raw_m:
-                    try:
-                        mdata = json.loads(raw_m)
-                        mvals = mdata.get("value") if isinstance(mdata, dict) else mdata
-                        if isinstance(mvals, list):
-                            msgs = mvals
-                    except Exception:
-                        pass
+                remote_mod = msg_files[fname]
+                cached_mod = self.msg_modtimes.get(fname)
+                # Only fetch msgs/<fname> when modtime is unknown/changed; otherwise reuse parsed messages.
+                if remote_mod and cached_mod == remote_mod and chat_id in self.messages_by_chat:
+                    msgs = []
+                else:
+                    raw_m = await asyncio.to_thread(self.storage.read_text, f"msgs/{fname}")
+                    if raw_m:
+                        try:
+                            mdata = json.loads(raw_m)
+                            mvals = mdata.get("value") if isinstance(mdata, dict) else mdata
+                            if isinstance(mvals, list):
+                                msgs = mvals
+                                if remote_mod:
+                                    self.msg_modtimes[fname] = remote_mod
+                        except Exception:
+                            pass
+
+            if not msgs and chat_id in self.messages_by_chat and fname in msg_files and msg_files[fname] == self.msg_modtimes.get(fname):
+                continue
 
             if not msgs and preview and preview.get("id"):
                 msgs = [preview]
@@ -308,11 +364,11 @@ class TeamsState:
         for ws in dead:
             self.clients.discard(ws)
 
-    def send_outgoing(self, chat_id: str, text: str) -> Tuple[bool, int]:
+    async def send_outgoing(self, chat_id: str, text: str) -> Tuple[bool, int]:
         ts_ms = int(time.time() * 1000)
         fname = f"outbox/msg_{ts_ms}_{stable_int_id(text) % 10000}.json"
         payload = json.dumps({"chatId": chat_id, "text": text}, ensure_ascii=False)
-        ok = self.storage.write_text(fname, payload)
+        ok = await asyncio.to_thread(self.storage.write_text, fname, payload)
         return ok, ts_ms
 
 
@@ -428,7 +484,7 @@ async def handle_ws(websocket: Any, state: TeamsState) -> None:
                     status = "failed"
                     data = None
                 else:
-                    ok, msg_id = state.send_outgoing(cid, text)
+                    ok, msg_id = await state.send_outgoing(cid, text)
                     if ok:
                         data = {"message_id": msg_id}
                     else:
@@ -459,7 +515,6 @@ async def poll_loop(state: TeamsState) -> None:
 async def main() -> None:
     storage = StorageBackend()
     state = TeamsState(storage)
-    await state.poll_once()
     asyncio.create_task(poll_loop(state))
     log.info("Teams OneBot11 bridge listening on ws://%s:%d (mode=%s)", HOST, PORT, "rclone" if RCLONE_REMOTE else str(BRIDGE_DIR))
     async with websockets.serve(lambda ws: handle_ws(ws, state), HOST, PORT):
