@@ -333,10 +333,22 @@ namespace Anna.Core.Backends.OneBot11
                 [conversation.Type == ConversationType.Group ? "group_id" : "user_id"] = ToInt64OrString(conversation.PeerId),
                 ["count"] = count
             };
-            if (!string.IsNullOrEmpty(cursor) && long.TryParse(cursor, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seq))
+            if (!string.IsNullOrEmpty(cursor))
             {
-                paramObj["message_seq"] = seq;
-                paramObj["message_id"] = seq;
+                if (cursor.StartsWith("seq:", StringComparison.Ordinal) &&
+                    long.TryParse(cursor.Substring(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seqVal))
+                {
+                    paramObj["message_seq"] = seqVal;
+                }
+                else if (cursor.StartsWith("id:", StringComparison.Ordinal) &&
+                         long.TryParse(cursor.Substring(3), NumberStyles.Integer, CultureInfo.InvariantCulture, out var idVal))
+                {
+                    paramObj["message_seq"] = idVal;
+                }
+                else if (long.TryParse(cursor, NumberStyles.Integer, CultureInfo.InvariantCulture, out var legacySeq))
+                {
+                    paramObj["message_seq"] = legacySeq;
+                }
             }
 
             var resp = await TryInvokeAsync(action, paramObj, cancellationToken).ConfigureAwait(false);
@@ -350,24 +362,43 @@ namespace Anna.Core.Backends.OneBot11
             if (messagesArray == null) return new HistoryPage { HasMore = false };
 
             var page = new HistoryPage();
-            long? earliestSeq = null;
+            UnifiedMessage earliestMsg = null;
+            string earliestCursor = null;
+
             foreach (var item in messagesArray)
             {
                 if (!(item is JObject msgObj)) continue;
-                var mapped = MapMessageObject(msgObj, isMessageSentEvent: false);
+                var mapped = MapMessageObject(msgObj, isMessageSentEvent: false, fallbackConversation: conversation);
                 if (mapped == null) continue;
                 mapped.Conversation = conversation;
                 page.Messages.Add(mapped);
 
-                var msgSeq = mapped.Sequence > 0 ? mapped.Sequence : ParseInt64(mapped.MessageId);
-                if (msgSeq > 0 && (earliestSeq == null || msgSeq < earliestSeq.Value))
+                string itemCursor = null;
+                if (TryParseInt64Token(msgObj["message_seq"], out var rawMsgSeq) && rawMsgSeq != 0)
                 {
-                    earliestSeq = msgSeq;
+                    itemCursor = "seq:" + rawMsgSeq.ToString(CultureInfo.InvariantCulture);
+                }
+                else if (TryParseInt64Token(msgObj["message_id"], out var rawMsgId) && rawMsgId != 0)
+                {
+                    itemCursor = "id:" + rawMsgId.ToString(CultureInfo.InvariantCulture);
+                }
+
+                if (earliestMsg == null ||
+                    mapped.Timestamp < earliestMsg.Timestamp ||
+                    (mapped.Timestamp == earliestMsg.Timestamp &&
+                     mapped.Sequence > 0 && earliestMsg.Sequence > 0 &&
+                     mapped.Sequence < earliestMsg.Sequence))
+                {
+                    earliestMsg = mapped;
+                    earliestCursor = itemCursor;
                 }
             }
 
-            page.NextCursor = earliestSeq?.ToString(CultureInfo.InvariantCulture);
-            page.HasMore = page.Messages.Count >= count && earliestSeq.HasValue;
+            var cursorMoved = !string.IsNullOrEmpty(earliestCursor) &&
+                              !string.Equals(earliestCursor, cursor, StringComparison.Ordinal);
+
+            page.NextCursor = earliestCursor;
+            page.HasMore = page.Messages.Count > 0 && cursorMoved;
             return page;
         }
 
@@ -737,24 +768,60 @@ namespace Anna.Core.Backends.OneBot11
             }
         }
 
-        private UnifiedMessage MapMessageObject(JObject obj, bool isMessageSentEvent)
+        private static bool TryParseInt64Token(JToken token, out long value)
+        {
+            value = 0;
+            if (token == null || token.Type == JTokenType.Null) return false;
+            if (token.Type == JTokenType.Integer)
+            {
+                value = token.Value<long>();
+                return true;
+            }
+            var raw = token.ToString();
+            return !string.IsNullOrWhiteSpace(raw) &&
+                   long.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        private UnifiedMessage MapMessageObject(
+            JObject obj,
+            bool isMessageSentEvent,
+            ConversationKey? fallbackConversation = null)
         {
             var msgType = obj["message_type"]?.ToString();
-            var selfId = obj["self_id"]?.Value<long?>() ?? _selfUserId;
-            if (selfId > 0 && _selfUserId == 0) _selfUserId = selfId;
+            var selfId = _selfUserId;
+            if (TryParseInt64Token(obj["self_id"], out var parsedSelfId) && parsedSelfId > 0)
+            {
+                selfId = parsedSelfId;
+                if (_selfUserId == 0) _selfUserId = parsedSelfId;
+            }
 
-            var senderId = obj["user_id"]?.Value<long?>() ?? obj["sender"]?["user_id"]?.Value<long?>() ?? 0;
-            var isGroup = string.Equals(msgType, "group", StringComparison.OrdinalIgnoreCase);
+            long senderId = 0;
+            if (!TryParseInt64Token(obj["user_id"], out senderId))
+            {
+                TryParseInt64Token(obj["sender"]?["user_id"], out senderId);
+            }
+
+            var isGroup = !string.IsNullOrEmpty(msgType)
+                ? string.Equals(msgType, "group", StringComparison.OrdinalIgnoreCase)
+                : (fallbackConversation.HasValue && fallbackConversation.Value.Type == ConversationType.Group);
 
             string peerId;
             if (isGroup)
             {
-                peerId = obj["group_id"]?.ToString() ?? string.Empty;
+                peerId = obj["group_id"]?.ToString();
+                if (string.IsNullOrEmpty(peerId) && fallbackConversation.HasValue)
+                {
+                    peerId = fallbackConversation.Value.PeerId;
+                }
             }
             else if (isMessageSentEvent && obj["target_id"] != null)
             {
                 // Crucial fix for multi-device self-sent private messages: target_id is the peer.
                 peerId = obj["target_id"].ToString();
+            }
+            else if (fallbackConversation.HasValue && fallbackConversation.Value.IsValid)
+            {
+                peerId = fallbackConversation.Value.PeerId;
             }
             else
             {
@@ -780,7 +847,14 @@ namespace Anna.Core.Backends.OneBot11
 
             var segments = OneBot11SegmentCodec.Parse(obj["message"], obj["raw_message"]?.ToString());
             var msgId = obj["message_id"]?.ToString() ?? string.Empty;
-            var seq = obj["message_seq"]?.Value<long?>() ?? ParseInt64(msgId);
+            long seq = 0;
+            if (!TryParseInt64Token(obj["message_seq"], out seq))
+            {
+                TryParseInt64Token(obj["real_seq"], out seq);
+            }
+
+            long unixTime = 0;
+            TryParseInt64Token(obj["time"], out unixTime);
             var senderIdStr = senderId.ToString(CultureInfo.InvariantCulture);
 
             return new UnifiedMessage
@@ -793,7 +867,7 @@ namespace Anna.Core.Backends.OneBot11
                 SenderTitle = senderTitle ?? string.Empty,
                 SenderAvatarUrl = BuildAvatarUrl(ConversationType.Private, senderIdStr),
                 IsFromSelf = isMessageSentEvent || (selfId > 0 && senderId == selfId),
-                Timestamp = TimeUtilities.FromUnixSeconds(obj["time"]?.Value<long?>() ?? 0),
+                Timestamp = TimeUtilities.FromUnixSeconds(unixTime),
                 Segments = segments,
                 FallbackText = obj["raw_message"]?.ToString() ?? string.Empty
             };

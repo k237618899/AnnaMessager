@@ -204,5 +204,70 @@ namespace Anna.Core.Tests
             Assert.Equal("Hello Windows 10 Mobile", mainVm.SelfHeaderSubtitle);
             Assert.Equal("QQ: 10001 · QID: anna_dev · Lv.42", mainVm.SelfMetaSummary);
         }
+
+        [Fact]
+        public async Task GetHistoryAsync_HandlesMissingGroupId_EmptyStrings_AndNegativeCursors()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var echo = req["echo"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "get_login_info") return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":{{\"user_id\":10001,\"nickname\":\"Me\"}}}}";
+                if (action == "get_group_msg_history")
+                {
+                    var cursor = req["params"]?["message_seq"]?.Value<long?>();
+                    if (cursor == null)
+                    {
+                        return new JObject
+                        {
+                            ["status"] = "ok",
+                            ["retcode"] = 0,
+                            ["echo"] = echo,
+                            ["data"] = new JObject
+                            {
+                                ["messages"] = new JArray
+                                {
+                                    // Missing group_id + negative message_id + empty message_seq string
+                                    new JObject { ["message_type"] = "group", ["user_id"] = "20001", ["message_id"] = "-1800000100", ["message_seq"] = "", ["time"] = "1734200100", ["message"] = "older msg" },
+                                    new JObject { ["message_type"] = "group", ["user_id"] = "20002", ["message_id"] = "-1800000050", ["message_seq"] = "", ["time"] = "1734200200", ["message"] = "newer msg" }
+                                }
+                            }
+                        }.ToString();
+                    }
+                    if (cursor == -1800000100)
+                    {
+                        return new JObject
+                        {
+                            ["status"] = "ok",
+                            ["retcode"] = 0,
+                            ["echo"] = echo,
+                            ["data"] = new JObject
+                            {
+                                ["messages"] = new JArray
+                                {
+                                    new JObject { ["message_type"] = "group", ["user_id"] = "20001", ["message_id"] = "-1800000200", ["message_seq"] = "", ["time"] = "1734200050", ["message"] = "even older" }
+                                }
+                            }
+                        }.ToString();
+                    }
+                }
+                return $"{{\"status\":\"ok\",\"retcode\":0,\"echo\":\"{echo}\",\"data\":[]}}";
+            };
+
+            var backend = new OneBot11Backend(wsFactory);
+            await backend.ConnectAsync(new ServerProfile { Protocol = BackendProtocol.OneBot11, ServerUrl = "ws://127.0.0.1:3001", HeartbeatTimeoutSeconds = 0 });
+
+            var conv = new ConversationKey(ConversationType.Group, "901");
+            var page1 = await backend.GetHistoryAsync(conv, null, 20);
+            Assert.Equal(2, page1.Messages.Count);
+            Assert.True(page1.HasMore);
+            Assert.Equal("id:-1800000100", page1.NextCursor);
+
+            var page2 = await backend.GetHistoryAsync(conv, page1.NextCursor, 20);
+            Assert.Single(page2.Messages);
+            Assert.Equal("even older", page2.Messages[0].GetPreviewText());
+        }
     }
 }

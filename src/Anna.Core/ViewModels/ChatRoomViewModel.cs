@@ -474,10 +474,12 @@ namespace Anna.Core.ViewModels
                     var hasOlderThanUi = oldestInUi != null && snapCheck.Any(m => m.Timestamp < oldestInUi.Timestamp || (m.Timestamp == oldestInUi.Timestamp && m.Sequence < oldestInUi.Sequence && m.Sequence > 0));
                     if (hasOlderThanUi || snapCheck.Count > prevOldestCount) break;
 
-                    if (oldestInUi != null && oldestInUi.Sequence > 0)
+                    if (oldestInUi != null)
                     {
-                        var uiSeqCursor = oldestInUi.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        if (!string.Equals(_historyCursor, uiSeqCursor, StringComparison.Ordinal))
+                        var uiSeqCursor = oldestInUi.Sequence != 0
+                            ? "seq:" + oldestInUi.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            : (!string.IsNullOrEmpty(oldestInUi.MessageId) ? "id:" + oldestInUi.MessageId : null);
+                        if (!string.IsNullOrEmpty(uiSeqCursor) && !string.Equals(_historyCursor, uiSeqCursor, StringComparison.Ordinal))
                         {
                             _historyCursor = uiSeqCursor;
                             continue;
