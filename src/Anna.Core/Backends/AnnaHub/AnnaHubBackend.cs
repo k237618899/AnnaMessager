@@ -46,7 +46,7 @@ namespace Anna.Core.Backends.AnnaHub
             SupportsSelfSentSync = true,
             SupportsForwardedMessages = false,
             SupportsFileResolution = true,
-            SupportsCustomStickers = false
+            SupportsCustomStickers = true
         };
 
         public ConnectionState ConnectionState => _runner.State;
@@ -281,7 +281,10 @@ namespace Anna.Core.Backends.AnnaHub
                     UserId = dto.UserId ?? string.Empty,
                     Nickname = dto.DisplayName ?? string.Empty,
                     Remark = dto.Remark ?? string.Empty,
-                    CategoryName = string.IsNullOrEmpty(dto.Platform) ? "Default" : dto.Platform.ToUpperInvariant(),
+                    CategoryName = !string.IsNullOrWhiteSpace(dto.CategoryName)
+                        ? dto.CategoryName
+                        : (string.IsNullOrEmpty(dto.Platform) ? "Default" : dto.Platform.ToUpperInvariant()),
+                    CategoryOrder = dto.CategoryOrder,
                     AvatarUrl = ResolveMediaUri(dto.AvatarUrl, true)
                 });
             }
@@ -361,6 +364,19 @@ namespace Anna.Core.Backends.AnnaHub
             CancellationToken cancellationToken = default(CancellationToken))
         {
             var clientMsgId = Guid.NewGuid().ToString("N");
+            string replyToMessageId = null;
+            if (segments != null)
+            {
+                foreach (var s in segments)
+                {
+                    if (s is ReplySegment r && !string.IsNullOrEmpty(r.TargetMessageId))
+                    {
+                        replyToMessageId = r.TargetMessageId;
+                        break;
+                    }
+                }
+            }
+
             var hubSegments = AnnaHubSegmentMapper.ToHubSegments(segments);
             var parameters = new JObject
             {
@@ -368,6 +384,10 @@ namespace Anna.Core.Backends.AnnaHub
                 ["client_msg_id"] = clientMsgId,
                 ["segments"] = JArray.FromObject(hubSegments)
             };
+            if (!string.IsNullOrEmpty(replyToMessageId))
+            {
+                parameters["reply_to_message_id"] = replyToMessageId;
+            }
 
             var resp = await InvokeAsync("message.send", null, parameters, cancellationToken).ConfigureAwait(false);
             var messageId = resp.Data?["message_id"]?.ToString();
@@ -419,9 +439,30 @@ namespace Anna.Core.Backends.AnnaHub
             return Task.FromResult(ResolveMediaUri(resourceId, false));
         }
 
-        public Task<IList<string>> GetCustomStickersAsync(int count = 48, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<IList<string>> GetCustomStickersAsync(int count = 48, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return Task.FromResult<IList<string>>(new List<string>());
+            var result = new List<string>();
+            try
+            {
+                var parameters = new JObject { ["count"] = count };
+                var resp = await InvokeAsync("stickers.list", HubPlatforms.Qq, parameters, cancellationToken).ConfigureAwait(false);
+                if (resp.Data is JArray arr)
+                {
+                    foreach (var token in arr)
+                    {
+                        var url = token?.ToString();
+                        if (!string.IsNullOrEmpty(url))
+                        {
+                            result.Add(ResolveMediaUri(url, false));
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Return empty if server does not support stickers.list
+            }
+            return result;
         }
 
         public Task<IList<UnifiedMessage>> GetForwardMessagesAsync(string forwardId, CancellationToken cancellationToken = default(CancellationToken))
@@ -549,6 +590,22 @@ namespace Anna.Core.Backends.AnnaHub
         private UnifiedMessage MapMessage(HubMessageDto dto, ConversationKey fallbackKey)
         {
             var segments = AnnaHubSegmentMapper.ToUnifiedSegments(dto.Segments, url => ResolveMediaUri(url, false));
+            if (!string.IsNullOrEmpty(dto.ReplyToMessageId))
+            {
+                bool hasReply = false;
+                for (int i = 0; i < segments.Count; i++)
+                {
+                    if (segments[i] is ReplySegment)
+                    {
+                        hasReply = true;
+                        break;
+                    }
+                }
+                if (!hasReply)
+                {
+                    segments.Insert(0, new ReplySegment { TargetMessageId = dto.ReplyToMessageId });
+                }
+            }
             var senderAvatar = ResolveMediaUri(dto.SenderAvatarUrl, true);
             if (string.IsNullOrEmpty(senderAvatar) &&
                 string.Equals(dto.Platform, "qq", StringComparison.OrdinalIgnoreCase))
