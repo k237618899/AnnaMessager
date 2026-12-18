@@ -19,6 +19,7 @@ namespace Anna.Core.ViewModels
         private string _searchQuery = string.Empty;
         private bool _showUnreadOnly;
         private bool _isRefreshing;
+        private string _selectedPlatformFilter = "all";
 
         public ChatListViewModel(
             ChatSessionStore store,
@@ -74,6 +75,19 @@ namespace Anna.Core.ViewModels
             set => SetProperty(ref _isRefreshing, value);
         }
 
+        public string SelectedPlatformFilter
+        {
+            get => _selectedPlatformFilter;
+            set
+            {
+                var normalized = string.IsNullOrWhiteSpace(value) ? "all" : value.ToLowerInvariant();
+                if (SetProperty(ref _selectedPlatformFilter, normalized))
+                {
+                    RebuildFilteredList();
+                }
+            }
+        }
+
         public RelayCommand<ConversationSummary> OpenConversationCommand { get; }
         public RelayCommand<ConversationSummary> TogglePinCommand { get; }
         public RelayCommand<ConversationSummary> ToggleMuteCommand { get; }
@@ -114,13 +128,19 @@ namespace Anna.Core.ViewModels
 
         private void RebuildFilteredList()
         {
+            var isHub = _store.IsHubMode;
+            var isAllFilter = string.Equals(_selectedPlatformFilter, "all", StringComparison.OrdinalIgnoreCase);
             var snapshot = _store.GetConversationsSnapshot()
-                .Where(c => string.IsNullOrEmpty(c.Key.PeerId) || !c.Key.PeerId.StartsWith("teams:", StringComparison.Ordinal))
+                .Where(c => isHub || string.IsNullOrEmpty(c.Key.PeerId) || !c.Key.PeerId.StartsWith("teams:", StringComparison.Ordinal))
                 .ToList();
             var query = SearchQuery?.Trim();
 
             var filtered = snapshot.Where(c =>
             {
+                if (!isAllFilter && !string.Equals(c.PlatformCode, _selectedPlatformFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
                 if (ShowUnreadOnly && c.UnreadCount <= 0) return false;
                 if (!string.IsNullOrEmpty(query))
                 {
@@ -134,6 +154,10 @@ namespace Anna.Core.ViewModels
 
             _dispatcher.Post(() =>
             {
+                foreach (var item in filtered)
+                {
+                    item.IsAllPlatformFilterActive = isAllFilter;
+                }
                 ReconcileConversations(Conversations, filtered);
                 OnPropertyChanged(nameof(ShowNoRecentContactsHint));
             });

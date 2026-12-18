@@ -72,6 +72,8 @@ namespace Anna.Core.Domain
         private int _unreadCount;
         private bool _isPinned;
         private bool _isMuted;
+        private string _platformCode = string.Empty;
+        private bool _isAllPlatformFilterActive = true;
 
         internal bool SuppressNotifications { get; set; }
 
@@ -163,6 +165,77 @@ namespace Anna.Core.Domain
             set => SetField(ref _isMuted, value, nameof(IsMuted));
         }
 
+        public string PlatformCode
+        {
+            get => _platformCode;
+            set
+            {
+                var normalized = value ?? string.Empty;
+                if (!string.Equals(_platformCode, normalized, StringComparison.Ordinal))
+                {
+                    SetField(ref _platformCode, normalized, nameof(PlatformCode));
+                    if (!SuppressNotifications)
+                    {
+                        OnPropertyChanged(nameof(PlatformBadgeText));
+                        OnPropertyChanged(nameof(PlatformBadgeColorHex));
+                        OnPropertyChanged(nameof(ShowPlatformBadge));
+                    }
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool IsAllPlatformFilterActive
+        {
+            get => _isAllPlatformFilterActive;
+            set
+            {
+                if (_isAllPlatformFilterActive != value)
+                {
+                    SetField(ref _isAllPlatformFilterActive, value, nameof(IsAllPlatformFilterActive));
+                    if (!SuppressNotifications)
+                    {
+                        OnPropertyChanged(nameof(ShowPlatformBadge));
+                    }
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public bool ShowPlatformBadge => _isAllPlatformFilterActive && !string.IsNullOrEmpty(_platformCode);
+
+        [JsonIgnore]
+        public string PlatformBadgeText
+        {
+            get
+            {
+                switch ((_platformCode ?? string.Empty).ToLowerInvariant())
+                {
+                    case "qq": return "QQ";
+                    case "teams": return "Tms";
+                    case "whatsapp": return "WA";
+                    case "line": return "Line";
+                    default: return string.IsNullOrEmpty(_platformCode) ? string.Empty : _platformCode.ToUpperInvariant();
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public string PlatformBadgeColorHex
+        {
+            get
+            {
+                switch ((_platformCode ?? string.Empty).ToLowerInvariant())
+                {
+                    case "qq": return "#765CA8";
+                    case "teams": return "#5B5FC7";
+                    case "whatsapp": return "#25D366";
+                    case "line": return "#06C755";
+                    default: return "#6B7280";
+                }
+            }
+        }
+
         public ConversationSummary Clone(bool suppressNotifications = false)
         {
             return new ConversationSummary
@@ -176,7 +249,9 @@ namespace Anna.Core.Domain
                 _lastMessageId = _lastMessageId,
                 _unreadCount = _unreadCount,
                 _isPinned = _isPinned,
-                _isMuted = _isMuted
+                _isMuted = _isMuted,
+                _platformCode = _platformCode,
+                _isAllPlatformFilterActive = _isAllPlatformFilterActive
             };
         }
 
@@ -191,6 +266,8 @@ namespace Anna.Core.Domain
             UnreadCount = other.UnreadCount;
             IsPinned = other.IsPinned;
             IsMuted = other.IsMuted;
+            PlatformCode = other.PlatformCode;
+            IsAllPlatformFilterActive = other.IsAllPlatformFilterActive;
         }
 
         private void SetField<T>(ref T storage, T value, string propertyName)

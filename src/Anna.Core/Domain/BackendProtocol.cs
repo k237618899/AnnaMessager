@@ -8,7 +8,8 @@ namespace Anna.Core.Domain
     public enum BackendProtocol
     {
         OneBot11 = 0,
-        Milky = 1
+        Milky = 1,
+        AnnaHub = 2
     }
 
     /// <summary>

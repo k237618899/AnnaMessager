@@ -11,6 +11,20 @@ using Anna.Core.State;
 
 namespace Anna.Core.ViewModels
 {
+    public sealed class HubPlatformFilterChip : ObservableObject
+    {
+        private bool _isSelected;
+
+        public string Code { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set => SetProperty(ref _isSelected, value, nameof(IsSelected));
+        }
+    }
+
     public sealed class MainViewModel : ObservableObject, IDisposable
     {
         private readonly ChatSessionStore _store;
@@ -53,6 +67,15 @@ namespace Anna.Core.ViewModels
 
             LogoutCommand = new AsyncRelayCommand(LogoutAsync);
             RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
+            PlatformFilters = new ObservableCollection<HubPlatformFilterChip>
+            {
+                new HubPlatformFilterChip { Code = "all", Label = "All", IsSelected = true },
+                new HubPlatformFilterChip { Code = "qq", Label = "QQ", IsSelected = false },
+                new HubPlatformFilterChip { Code = "teams", Label = "Teams", IsSelected = false },
+                new HubPlatformFilterChip { Code = "whatsapp", Label = "WhatsApp", IsSelected = false },
+                new HubPlatformFilterChip { Code = "line", Label = "LINE", IsSelected = false }
+            };
+            SelectPlatformFilterCommand = new RelayCommand<string>(SelectPlatformFilter);
 
             _store.ConnectionStateChanged += OnConnectionStateChanged;
             _store.SelfProfileUpdated += OnSelfProfileUpdated;
@@ -68,6 +91,28 @@ namespace Anna.Core.ViewModels
         public SettingsViewModel Settings { get; }
         public ObservableCollection<ConversationSummary> TeamsConversations { get; }
         public RelayCommand<ConversationSummary> OpenTeamsConversationCommand { get; }
+        public ObservableCollection<HubPlatformFilterChip> PlatformFilters { get; }
+        public RelayCommand<string> SelectPlatformFilterCommand { get; }
+
+        public bool IsHubMode => _store.IsHubMode;
+        public string PlatformQrAlertText => _store.PlatformQrAlertText;
+
+        public string SelectedPlatformFilter
+        {
+            get => ChatList.SelectedPlatformFilter;
+            set => SelectPlatformFilter(value);
+        }
+
+        private void SelectPlatformFilter(string platformCode)
+        {
+            var normalized = string.IsNullOrWhiteSpace(platformCode) ? "all" : platformCode.ToLowerInvariant();
+            ChatList.SelectedPlatformFilter = normalized;
+            foreach (var chip in PlatformFilters)
+            {
+                chip.IsSelected = string.Equals(chip.Code, normalized, StringComparison.OrdinalIgnoreCase);
+            }
+            OnPropertyChanged(nameof(SelectedPlatformFilter));
+        }
 
         public bool IsTeamsConnected
         {

@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Anna.Core.Abstractions;
+using Anna.Core.Backends.AnnaHub;
 using Anna.Core.Domain;
+using AnnaHub.Contracts;
 
 namespace Anna.Core.State
 {
@@ -77,6 +79,41 @@ namespace Anna.Core.State
         public ConnectionState ConnectionState => _backend?.ConnectionState ?? ConnectionState.Disconnected;
         public string LastConnectionReason { get; private set; }
         public BackendCapabilities Capabilities => _backend?.Capabilities ?? DefaultCapabilities;
+
+        public bool IsHubMode => _backend is AnnaHubBackend;
+        public IReadOnlyList<HubPlatformInfo> ActiveHubPlatforms => (_backend as AnnaHubBackend)?.ActivePlatforms ?? Array.Empty<HubPlatformInfo>();
+        public string PlatformQrAlertText { get; private set; } = string.Empty;
+        public event EventHandler HubPlatformsChanged;
+
+        public async Task<IList<ConversationSummary>> LoadHubChatsAsync(string platform, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (!(_backend is AnnaHubBackend hub))
+            {
+                return Array.Empty<ConversationSummary>();
+            }
+
+            var items = await hub.GetRecentConversationsByPlatformAsync(platform, null, 50, cancellationToken).ConfigureAwait(false);
+            if (items != null && items.Count > 0)
+            {
+                lock (_syncRoot)
+                {
+                    foreach (var item in items)
+                    {
+                        if (item == null || !item.Key.IsValid) continue;
+                        if (_conversations.TryGetValue(item.Key, out var existing))
+                        {
+                            existing.SyncFrom(item);
+                        }
+                        else
+                        {
+                            _conversations[item.Key] = item;
+                        }
+                    }
+                }
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+            }
+            return items ?? Array.Empty<ConversationSummary>();
+        }
 
         public event EventHandler<ConnectionChangedNotice> ConnectionStateChanged;
         public event EventHandler ConversationsChanged;
@@ -1121,6 +1158,12 @@ namespace Anna.Core.State
             try
             {
                 if (_disposed) return;
+                if (IsHubMode)
+                {
+                    await DisconnectTeamsAsync().ConfigureAwait(false);
+                    _activeTeamsConfigKey = string.Empty;
+                    return;
+                }
                 if (!_enableTeamsBridge || string.IsNullOrWhiteSpace(_teamsBridgeUrl))
                 {
                     await DisconnectTeamsAsync().ConfigureAwait(false);
