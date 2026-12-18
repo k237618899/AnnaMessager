@@ -53,7 +53,7 @@
 1. **觸發器**：`OneDrive`（個人版）→ **`当文件创建时`**
    - **文件夹**：`/AnnaTeamsBridge/outbox`
 2. **動作 1**：`数据操作` → **`分析 JSON（Parse JSON）`**
-   - **内容**：動態內容 **`文件内容（File Content）`**
+   - **内容**：切換到 **「表达式（Expression）」** 輸入 `json(string(triggerBody()))`（直接選「文件内容」會因 `application/octet-stream` 類型而報錯）
    - **架构（Schema）**：
      ```json
      {

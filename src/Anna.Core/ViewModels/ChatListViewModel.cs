@@ -134,44 +134,44 @@ namespace Anna.Core.ViewModels
 
             _dispatcher.Post(() =>
             {
-                ReconcileConversations(filtered);
+                ReconcileConversations(Conversations, filtered);
                 OnPropertyChanged(nameof(ShowNoRecentContactsHint));
             });
         }
 
-        private void ReconcileConversations(IList<ConversationSummary> targetList)
+        internal static void ReconcileConversations(ObservableCollection<ConversationSummary> current, IList<ConversationSummary> targetList)
         {
             if (targetList.Count == 0)
             {
-                if (Conversations.Count > 0)
+                if (current.Count > 0)
                 {
-                    Conversations.Clear();
+                    current.Clear();
                 }
                 return;
             }
 
             var targetKeys = new HashSet<ConversationKey>(targetList.Select(t => t.Key));
-            for (int i = Conversations.Count - 1; i >= 0; i--)
+            for (int i = current.Count - 1; i >= 0; i--)
             {
-                if (!targetKeys.Contains(Conversations[i].Key))
+                if (!targetKeys.Contains(current[i].Key))
                 {
-                    Conversations.RemoveAt(i);
+                    current.RemoveAt(i);
                 }
             }
 
             for (int targetIdx = 0; targetIdx < targetList.Count; targetIdx++)
             {
                 var desired = targetList[targetIdx];
-                if (targetIdx < Conversations.Count && Conversations[targetIdx].Key == desired.Key)
+                if (targetIdx < current.Count && current[targetIdx].Key == desired.Key)
                 {
-                    Conversations[targetIdx].SyncFrom(desired);
+                    current[targetIdx].SyncFrom(desired);
                     continue;
                 }
 
                 var existingIdx = -1;
-                for (int j = targetIdx + 1; j < Conversations.Count; j++)
+                for (int j = targetIdx + 1; j < current.Count; j++)
                 {
-                    if (Conversations[j].Key == desired.Key)
+                    if (current[j].Key == desired.Key)
                     {
                         existingIdx = j;
                         break;
@@ -180,12 +180,12 @@ namespace Anna.Core.ViewModels
 
                 if (existingIdx >= 0)
                 {
-                    Conversations[existingIdx].SyncFrom(desired);
-                    Conversations.Move(existingIdx, targetIdx);
+                    current[existingIdx].SyncFrom(desired);
+                    current.Move(existingIdx, targetIdx);
                 }
                 else
                 {
-                    Conversations.Insert(targetIdx, desired);
+                    current.Insert(targetIdx, desired);
                 }
             }
         }

@@ -1,5 +1,6 @@
 using System;
 using Anna.Core.Mvvm;
+using Newtonsoft.Json;
 
 namespace Anna.Core.Domain
 {
@@ -79,7 +80,45 @@ namespace Anna.Core.Domain
         public string Title
         {
             get => _title;
-            set => SetField(ref _title, value ?? string.Empty, nameof(Title));
+            set
+            {
+                if (SetProperty(ref _title, value ?? string.Empty, nameof(Title)))
+                {
+                    if (!SuppressNotifications)
+                    {
+                        OnPropertyChanged(nameof(DisplayTitle));
+                        OnPropertyChanged(nameof(DisplayInitial));
+                    }
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public string DisplayTitle
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(_title)) return string.Empty;
+                return _title.StartsWith("[Teams] ", StringComparison.Ordinal)
+                    ? _title.Substring(8).Trim()
+                    : _title;
+            }
+        }
+
+        [JsonIgnore]
+        public string DisplayInitial => ExtractInitial(DisplayTitle);
+
+        internal static string ExtractInitial(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "?";
+            foreach (var ch in text.Trim())
+            {
+                if (char.IsLetterOrDigit(ch))
+                {
+                    return char.ToUpperInvariant(ch).ToString();
+                }
+            }
+            return text.Trim()[0].ToString();
         }
 
         public string AvatarUrl

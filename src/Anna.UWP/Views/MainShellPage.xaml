@@ -399,15 +399,113 @@
                 </PivotItem>
                 <PivotItem x:Name="TeamsPivotItem" Header="MS-Teams">
                     <ListView
+                        x:Name="TeamsListView"
                         IsItemClickEnabled="True"
                         ItemClick="TeamsList_ItemClick"
-                        ItemsSource="{Binding TeamsConversations}">
+                        ItemsSource="{Binding TeamsConversations}"
+                        ShowsScrollingPlaceholders="False">
+                        <ListView.ItemContainerTransitions>
+                            <TransitionCollection />
+                        </ListView.ItemContainerTransitions>
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsStackPanel ItemsUpdatingScrollMode="KeepItemsInView" />
+                            </ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Padding="8,6">
-                                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock FontSize="12" Foreground="#666" Text="{Binding LastMessagePreview}" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
+                                <Grid
+                                    Padding="12,8"
+                                    Background="{Binding IsPinned, Converter={StaticResource PinBg}}"
+                                    Holding="ChatItem_Holding"
+                                    RightTapped="ChatItem_RightTapped">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border
+                                        Grid.Column="0"
+                                        Width="38"
+                                        Height="38"
+                                        Margin="0,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Background="#5B5FC7"
+                                        CornerRadius="19">
+                                        <Grid>
+                                            <TextBlock
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                FontSize="15"
+                                                FontWeight="SemiBold"
+                                                Foreground="White"
+                                                Text="{Binding DisplayInitial}" />
+                                            <Ellipse Width="38" Height="38">
+                                                <Ellipse.Fill>
+                                                    <ImageBrush ImageSource="{Binding AvatarUrl, Converter={StaticResource AvatarImg}}" Stretch="UniformToFill" />
+                                                </Ellipse.Fill>
+                                            </Ellipse>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                Grid.Column="0"
+                                                Margin="0,0,5,0"
+                                                VerticalAlignment="Center"
+                                                FontFamily="Segoe MDL2 Assets"
+                                                FontSize="12"
+                                                Foreground="#5B5FC7"
+                                                Text="&#xE718;"
+                                                Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                FontSize="15"
+                                                FontWeight="SemiBold"
+                                                MaxLines="1"
+                                                Text="{Binding DisplayTitle}"
+                                                TextTrimming="CharacterEllipsis"
+                                                TextWrapping="NoWrap" />
+                                        </Grid>
+                                        <TextBlock
+                                            FontSize="12"
+                                            Foreground="#666"
+                                            MaxLines="1"
+                                            Text="{Binding LastMessagePreview}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="8,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBlock FontSize="11" Foreground="#888" HorizontalAlignment="Right" Text="{Binding LastMessageTime, Converter={StaticResource ShortTime}}" />
+                                        <StackPanel Margin="0,4,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
+                                            <TextBlock
+                                                Margin="0,0,4,0"
+                                                VerticalAlignment="Center"
+                                                FontFamily="Segoe MDL2 Assets"
+                                                FontSize="12"
+                                                Foreground="#999"
+                                                Text="&#xE74F;"
+                                                Visibility="{Binding IsMuted, Converter={StaticResource BoolToVis}}" />
+                                            <Border
+                                                Padding="6,1"
+                                                Background="#5B5FC7"
+                                                CornerRadius="10"
+                                                Visibility="{Binding UnreadCount, Converter={StaticResource CountToVis}}">
+                                                <TextBlock FontSize="11" Foreground="White" Text="{Binding UnreadCount}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>

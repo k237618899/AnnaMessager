@@ -37,6 +37,9 @@ namespace Anna.Core.Domain
         private string _audioStatusOverride;
 
         [JsonIgnore]
+        public string SenderInitial => ConversationSummary.ExtractInitial(!string.IsNullOrWhiteSpace(SenderName) ? SenderName : SenderId);
+
+        [JsonIgnore]
         public string AudioPlayGlyph => _isAudioPlaying ? "\uE769" : "\uE768";
 
         [JsonIgnore]

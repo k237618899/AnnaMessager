@@ -522,7 +522,11 @@ namespace Anna.Core.State
             {
                 if (IsTeamsKey(key))
                 {
-                    foreach (var m in page.Messages) m.Conversation = key;
+                    foreach (var m in page.Messages)
+                    {
+                        m.Conversation = key;
+                        m.SenderAvatarUrl = string.Empty;
+                    }
                 }
                 MergeMessages(key, page.Messages);
                 await PersistMessagesAsync(key).ConfigureAwait(false);
@@ -546,7 +550,7 @@ namespace Anna.Core.State
                 Conversation = key,
                 SenderId = selfId,
                 SenderName = selfName,
-                SenderAvatarUrl = SelfProfile?.AvatarUrl ?? string.Empty,
+                SenderAvatarUrl = IsTeamsKey(key) ? string.Empty : (SelfProfile?.AvatarUrl ?? string.Empty),
                 IsFromSelf = true,
                 Timestamp = DateTimeOffset.UtcNow,
                 SendState = MessageSendState.Sending,
@@ -837,6 +841,10 @@ namespace Anna.Core.State
                 {
                     c.SuppressNotifications = true;
                     c.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(c.LastMessagePreview);
+                    if (IsTeamsKey(c.Key))
+                    {
+                        c.AvatarUrl = string.Empty;
+                    }
                     if (c.Key.Type == ConversationType.Group && _muteAllGroupsByDefault)
                     {
                         c.IsMuted = true;
@@ -933,6 +941,10 @@ namespace Anna.Core.State
         private bool UpsertMessageLocked(UnifiedMessage message, bool incrementUnread, bool isLiveMessage)
         {
             var key = message.Conversation;
+            if (IsTeamsKey(key))
+            {
+                message.SenderAvatarUrl = string.Empty;
+            }
             if (!_messagesByChat.TryGetValue(key, out var list))
             {
                 list = new List<UnifiedMessage>();
@@ -948,6 +960,35 @@ namespace Anna.Core.State
             if (!string.IsNullOrEmpty(message.MessageId) && !idSet.Add(message.MessageId))
             {
                 return false;
+            }
+
+            if (IsTeamsKey(key) && message.IsFromSelf)
+            {
+                var incomingText = (message.GetPreviewText() ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(incomingText))
+                {
+                    for (int i = list.Count - 1; i >= 0; i--)
+                    {
+                        var prev = list[i];
+                        if (!prev.IsFromSelf) continue;
+                        if (Math.Abs((message.Timestamp - prev.Timestamp).TotalSeconds) > 300) continue;
+                        var prevText = (prev.GetPreviewText() ?? string.Empty).Trim();
+                        if (string.Equals(prevText, incomingText, StringComparison.Ordinal))
+                        {
+                            if (!string.IsNullOrEmpty(message.MessageId))
+                            {
+                                if (!string.IsNullOrEmpty(prev.MessageId)) idSet.Remove(prev.MessageId);
+                                idSet.Add(message.MessageId);
+                                prev.MessageId = message.MessageId;
+                            }
+                            if (message.Sequence > 0) prev.Sequence = message.Sequence;
+                            if (message.Timestamp > prev.Timestamp) prev.Timestamp = message.Timestamp;
+                            prev.SendState = MessageSendState.Sent;
+                            prev.NotifyUiRefreshed();
+                            return false;
+                        }
+                    }
+                }
             }
 
             list.Add(message);
@@ -1231,6 +1272,7 @@ namespace Anna.Core.State
                     else
                     {
                         existing.Title = title;
+                        existing.AvatarUrl = string.Empty;
                         if (r.LastMessageTime > existing.LastMessageTime)
                         {
                             existing.LastMessageTime = r.LastMessageTime;
@@ -1248,6 +1290,7 @@ namespace Anna.Core.State
         {
             if (message == null) return;
             message.Conversation = ToTeamsKey(message.Conversation);
+            message.SenderAvatarUrl = string.Empty;
             OnBackendMessageReceived(sender, message);
         }
 

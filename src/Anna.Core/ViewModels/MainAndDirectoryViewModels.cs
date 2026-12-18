@@ -222,8 +222,7 @@ namespace Anna.Core.ViewModels
             {
                 IsTeamsConnected = connected;
                 TeamsStatusText = status;
-                TeamsConversations.Clear();
-                foreach (var c in teamsList) TeamsConversations.Add(c);
+                ChatListViewModel.ReconcileConversations(TeamsConversations, teamsList);
             });
         }
 

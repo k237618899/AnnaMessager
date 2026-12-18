@@ -51,6 +51,10 @@ POLL_INTERVAL = float(os.environ.get("POLL_INTERVAL_SEC", "5"))
 TAG_RE = re.compile(r"<[^>]+>")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 P_CLOSE_RE = re.compile(r"</p\s*>", re.IGNORECASE)
+EMOJI_ALT_RE = re.compile(r"<emoji\b[^>]*\balt=[\"']([^\"']+)[\"'][^>]*>(?:.*?</emoji>)?", re.IGNORECASE | re.DOTALL)
+IMG_ALT_RE = re.compile(r"<img\b[^>]*\balt=[\"']([^\"']+)[\"'][^>]*/?>", re.IGNORECASE)
+IMG_TAG_RE = re.compile(r"<img\b[^>]*/?>", re.IGNORECASE)
+ATTACH_TAG_RE = re.compile(r"<attachment\b[^>]*>(?:.*?</attachment>)?", re.IGNORECASE | re.DOTALL)
 
 
 def stable_int_id(raw_id: str) -> int:
@@ -66,11 +70,35 @@ def safe_chat_filename(chat_id: str) -> str:
 def html_to_text(content: str) -> str:
     if not content:
         return ""
-    text = BR_RE.sub("\n", content)
+    text = EMOJI_ALT_RE.sub(lambda m: m.group(1), content)
+    text = IMG_ALT_RE.sub(lambda m: m.group(1) if len(m.group(1)) <= 8 else f"[圖片: {m.group(1)}]", text)
+    text = IMG_TAG_RE.sub("[圖片]", text)
+    text = ATTACH_TAG_RE.sub("", text)
+    text = BR_RE.sub("\n", text)
     text = P_CLOSE_RE.sub("\n", text)
     text = TAG_RE.sub("", text)
     text = html.unescape(text)
     return text.strip()
+
+
+def format_attachments(attachments: Any) -> str:
+    if not isinstance(attachments, list) or not attachments:
+        return ""
+    labels: List[str] = []
+    for att in attachments:
+        if not isinstance(att, dict):
+            continue
+        name = (att.get("name") or "").strip()
+        ctype = (att.get("contentType") or "").lower()
+        if "image" in ctype:
+            labels.append("[圖片]")
+        elif "adaptivecard" in ctype:
+            labels.append("[Teams Card]")
+        elif name:
+            labels.append(f"[附件: {name}]")
+        else:
+            labels.append("[附件]")
+    return " ".join(labels)
 
 
 def parse_iso_unix(ts: Optional[str]) -> int:
@@ -203,19 +231,49 @@ class TeamsState:
         self.initialized = False
         self.clients: Set[Any] = set()
         self.detected_self_aad_id: str = ""
+        self.recent_outgoing: List[Tuple[str, str, float]] = []
+
+    def _is_self_name(self, display_name: str) -> bool:
+        name = (display_name or "").strip().lower()
+        if not name:
+            return False
+        if SELF_EMAIL and SELF_EMAIL != "your.name@company.com" and SELF_EMAIL in name:
+            return True
+        if SELF_DISPLAY_NAME and SELF_DISPLAY_NAME.strip().lower() not in ("", "teams user", "your name"):
+            if SELF_DISPLAY_NAME.strip().lower() == name:
+                return True
+        return False
 
     def _is_self_user(self, user_obj: Optional[Dict[str, Any]]) -> bool:
         if not user_obj:
             return False
         aad_id = (user_obj.get("id") or "").strip().lower()
-        name = (user_obj.get("displayName") or "").strip().lower()
+        name = (user_obj.get("displayName") or "").strip()
         if self.detected_self_aad_id and aad_id == self.detected_self_aad_id:
             return True
-        if SELF_EMAIL and SELF_EMAIL in name:
+        if self._is_self_name(name):
             if aad_id:
                 self.detected_self_aad_id = aad_id
             return True
         return False
+
+    def _learn_self_from_outbox(self, chat_id: str, msg: Dict[str, Any]) -> None:
+        if self.detected_self_aad_id or not self.recent_outgoing:
+            return
+        user = ((msg.get("from") or {}).get("user")) or {}
+        aad_id = (user.get("id") or "").strip().lower()
+        if not aad_id:
+            return
+        body_text = html_to_text((msg.get("body") or {}).get("content") or "").strip()
+        if not body_text:
+            return
+        now = time.time()
+        self.recent_outgoing = [(c, t, ts) for (c, t, ts) in self.recent_outgoing if now - ts <= 300]
+        for c, t, _ in self.recent_outgoing:
+            if c == chat_id and t == body_text:
+                self.detected_self_aad_id = aad_id
+                log.info("Auto-detected self AAD id from outbox echo: %s (%s)", aad_id, user.get("displayName") or "")
+                return
 
     def _to_ob11_message(self, chat_id: str, chat_type: str, msg: Dict[str, Any]) -> Dict[str, Any]:
         ob11_chat_id = self.chat_to_id[chat_id]
@@ -228,8 +286,9 @@ class TeamsState:
         sender_ob11_id = SELF_USER_ID if is_self else (ob11_chat_id if chat_type == "oneOnOne" else stable_int_id(sender_aad))
         body_html = (msg.get("body") or {}).get("content") or ""
         text = html_to_text(body_html)
-        if not text and msg.get("attachments"):
-            text = "[Teams Attachment]"
+        att_text = format_attachments(msg.get("attachments"))
+        if att_text:
+            text = f"{text}\n{att_text}".strip() if text else att_text
         ts = parse_iso_unix(msg.get("createdDateTime"))
 
         ev: Dict[str, Any] = {
@@ -321,17 +380,21 @@ class TeamsState:
             if not msgs and preview and preview.get("id"):
                 msgs = [preview]
 
-            # Update title from history if still generic
-            if chat_type == "oneOnOne" and self.chat_titles.get(chat_id, "").startswith("Teams "):
-                for m in msgs:
+            # Sort ascending by createdDateTime
+            msgs_sorted = sorted(msgs, key=lambda m: m.get("createdDateTime") or "")
+            for m in msgs_sorted:
+                self._learn_self_from_outbox(chat_id, m)
+
+            # Update title from history if still generic or accidentally set to self
+            cur_title = self.chat_titles.get(chat_id, "")
+            if chat_type == "oneOnOne" and (not cur_title or cur_title.startswith("Teams ") or self._is_self_name(cur_title)):
+                for m in reversed(msgs_sorted):
                     u = ((m.get("from") or {}).get("user")) or {}
                     dn = u.get("displayName") or ""
                     if dn and not self._is_self_user(u):
                         self.chat_titles[chat_id] = dn
                         break
 
-            # Sort ascending by createdDateTime
-            msgs_sorted = sorted(msgs, key=lambda m: m.get("createdDateTime") or "")
             ob_list = []
             for m in msgs_sorted:
                 mid = str(m.get("id") or "")
@@ -370,6 +433,8 @@ class TeamsState:
         fname = f"outbox/msg_{ts_ms}_{stable_int_id(text) % 10000}.json"
         payload = json.dumps({"chatId": chat_id, "text": text}, ensure_ascii=False)
         ok = await asyncio.to_thread(self.storage.write_text, fname, payload)
+        if ok and text.strip():
+            self.recent_outgoing.append((chat_id, text.strip(), time.time()))
         return ok, ts_ms
 
 
@@ -517,7 +582,7 @@ async def main() -> None:
     storage = StorageBackend()
     state = TeamsState(storage)
     asyncio.create_task(poll_loop(state))
-    log.info("Teams OneBot11 bridge listening on ws://%s:%d (mode=%s)", HOST, PORT, "rclone" if RCLONE_REMOTE else str(BRIDGE_DIR))
+    log.info("Teams OneBot11 bridge listening on ws://%s:%d (mode=%s, self_email=%s)", HOST, PORT, "rclone" if RCLONE_REMOTE else str(BRIDGE_DIR), SELF_EMAIL or "<unset>")
     async with websockets.serve(lambda ws: handle_ws(ws, state), HOST, PORT):
         await asyncio.Future()
 
