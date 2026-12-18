@@ -959,6 +959,23 @@ namespace Anna.Core.State
 
             if (!string.IsNullOrEmpty(message.MessageId) && !idSet.Add(message.MessageId))
             {
+                if (IsTeamsKey(key))
+                {
+                    var existing = list.FirstOrDefault(m => string.Equals(m.MessageId, message.MessageId, StringComparison.Ordinal));
+                    if (existing != null &&
+                        (existing.IsFromSelf != message.IsFromSelf ||
+                         !string.Equals(existing.FallbackText, message.FallbackText, StringComparison.Ordinal) ||
+                         !string.Equals(existing.SenderName, message.SenderName, StringComparison.Ordinal)))
+                    {
+                        existing.IsFromSelf = message.IsFromSelf;
+                        existing.SenderId = message.SenderId;
+                        existing.SenderName = message.SenderName;
+                        existing.SenderAvatarUrl = string.Empty;
+                        existing.Segments = message.Segments;
+                        existing.FallbackText = message.FallbackText;
+                        existing.NotifyUiRefreshed();
+                    }
+                }
                 return false;
             }
 
@@ -971,7 +988,7 @@ namespace Anna.Core.State
                     {
                         var prev = list[i];
                         if (!prev.IsFromSelf) continue;
-                        if (Math.Abs((message.Timestamp - prev.Timestamp).TotalSeconds) > 300) continue;
+                        if (Math.Abs((message.Timestamp - prev.Timestamp).TotalSeconds) > 600) continue;
                         var prevText = (prev.GetPreviewText() ?? string.Empty).Trim();
                         if (string.Equals(prevText, incomingText, StringComparison.Ordinal))
                         {

@@ -8,6 +8,7 @@ and writes outgoing messages to /AnnaTeamsBridge/outbox/*.json for Power Automat
 """
 
 import asyncio
+import collections
 import hashlib
 import html
 import json
@@ -51,10 +52,13 @@ POLL_INTERVAL = float(os.environ.get("POLL_INTERVAL_SEC", "5"))
 TAG_RE = re.compile(r"<[^>]+>")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 P_CLOSE_RE = re.compile(r"</p\s*>", re.IGNORECASE)
-EMOJI_ALT_RE = re.compile(r"<emoji\b[^>]*\balt=[\"']([^\"']+)[\"'][^>]*>(?:.*?</emoji>)?", re.IGNORECASE | re.DOTALL)
+EMOJI_TAG_RE = re.compile(r"<emoji\b([^>]*)>(.*?)</emoji>|<emoji\b([^>]*)/?>", re.IGNORECASE | re.DOTALL)
+ATTR_ALT_RE = re.compile(r"\balt=[\"']([^\"']+)[\"']", re.IGNORECASE)
+ATTR_TITLE_RE = re.compile(r"\btitle=[\"']([^\"']+)[\"']", re.IGNORECASE)
 IMG_ALT_RE = re.compile(r"<img\b[^>]*\balt=[\"']([^\"']+)[\"'][^>]*/?>", re.IGNORECASE)
 IMG_TAG_RE = re.compile(r"<img\b[^>]*/?>", re.IGNORECASE)
 ATTACH_TAG_RE = re.compile(r"<attachment\b[^>]*>(?:.*?</attachment>)?", re.IGNORECASE | re.DOTALL)
+ONE_ON_ONE_ID_RE = re.compile(r"^19:([0-9a-fA-F-]+)_([0-9a-fA-F-]+)@unq\.gbl\.spaces$")
 
 
 def stable_int_id(raw_id: str) -> int:
@@ -67,10 +71,26 @@ def safe_chat_filename(chat_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", chat_id) + ".json"
 
 
+def _replace_emoji(match: re.Match) -> str:
+    attrs = match.group(1) or match.group(3) or ""
+    inner = (match.group(2) or "").strip()
+    alt_m = ATTR_ALT_RE.search(attrs)
+    if alt_m and alt_m.group(1).strip():
+        return alt_m.group(1).strip()
+    if inner:
+        inner_clean = TAG_RE.sub("", inner).strip()
+        if inner_clean:
+            return inner_clean
+    title_m = ATTR_TITLE_RE.search(attrs)
+    if title_m and title_m.group(1).strip():
+        return f"[{title_m.group(1).strip()}]"
+    return "[表情]"
+
+
 def html_to_text(content: str) -> str:
     if not content:
         return ""
-    text = EMOJI_ALT_RE.sub(lambda m: m.group(1), content)
+    text = EMOJI_TAG_RE.sub(_replace_emoji, content)
     text = IMG_ALT_RE.sub(lambda m: m.group(1) if len(m.group(1)) <= 8 else f"[圖片: {m.group(1)}]", text)
     text = IMG_TAG_RE.sub("[圖片]", text)
     text = ATTACH_TAG_RE.sub("", text)
@@ -231,12 +251,15 @@ class TeamsState:
         self.initialized = False
         self.clients: Set[Any] = set()
         self.detected_self_aad_id: str = ""
+        self.detected_self_names: Set[str] = set()
         self.recent_outgoing: List[Tuple[str, str, float]] = []
 
     def _is_self_name(self, display_name: str) -> bool:
         name = (display_name or "").strip().lower()
         if not name:
             return False
+        if name in self.detected_self_names:
+            return True
         if SELF_EMAIL and SELF_EMAIL != "your.name@company.com" and SELF_EMAIL in name:
             return True
         if SELF_DISPLAY_NAME and SELF_DISPLAY_NAME.strip().lower() not in ("", "teams user", "your name"):
@@ -250,12 +273,29 @@ class TeamsState:
         aad_id = (user_obj.get("id") or "").strip().lower()
         name = (user_obj.get("displayName") or "").strip()
         if self.detected_self_aad_id and aad_id == self.detected_self_aad_id:
+            if name:
+                self.detected_self_names.add(name.lower())
             return True
         if self._is_self_name(name):
             if aad_id:
                 self.detected_self_aad_id = aad_id
             return True
         return False
+
+    def _detect_self_from_chats(self, chat_list: List[Dict[str, Any]]) -> None:
+        if self.detected_self_aad_id:
+            return
+        guid_counts: collections.Counter = collections.Counter()
+        for c in chat_list:
+            cid = c.get("id") or ""
+            m = ONE_ON_ONE_ID_RE.match(cid)
+            if m:
+                guid_counts[m.group(1).lower()] += 1
+                guid_counts[m.group(2).lower()] += 1
+        top = guid_counts.most_common(2)
+        if top and top[0][1] >= 2 and (len(top) == 1 or top[0][1] > top[1][1]):
+            self.detected_self_aad_id = top[0][0]
+            log.info("Auto-detected self AAD id from 1:1 chat IDs: %s", self.detected_self_aad_id)
 
     def _learn_self_from_outbox(self, chat_id: str, msg: Dict[str, Any]) -> None:
         if self.detected_self_aad_id or not self.recent_outgoing:
@@ -327,6 +367,8 @@ class TeamsState:
         if not isinstance(chat_list, list):
             return
 
+        self._detect_self_from_chats(chat_list)
+
         # Also read per-chat message dumps if Flow 1 writes them into /AnnaTeamsBridge/msgs/
         msg_files = await asyncio.to_thread(self.storage.list_dir_modtimes, "msgs")
         new_events: List[Dict[str, Any]] = []
@@ -350,7 +392,7 @@ class TeamsState:
                 self.chat_titles[chat_id] = topic
             elif chat_type == "oneOnOne" and preview_name and not self._is_self_user(preview_user):
                 self.chat_titles[chat_id] = preview_name
-            elif chat_id not in self.chat_titles:
+            elif chat_id not in self.chat_titles or self._is_self_name(self.chat_titles.get(chat_id, "")):
                 self.chat_titles[chat_id] = f"Teams {chat_type}"
 
             msgs: List[Dict[str, Any]] = []
