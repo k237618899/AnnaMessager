@@ -31,7 +31,13 @@
 - [ ] **背景即時推送進階版（模式 C）**：研究將底層 WebSocket 改寫至 UWP `StreamSocket` + `ControlChannelTrigger`，嘗試在不依賴商店 WNS 的前提下於 WP10M 實現低耗電即時推送。
 - [ ] **Android 翻蓋機增強**：
   - [x] 聊天室內新增快速發送「QQ 系統表情」與「收藏表情」選單（適配純實體方向鍵）。
+  - [ ] 表情面板載入加速：為 336 組 QQ 系統表情與收藏表情加入本機磁碟 LRU 快取（或內嵌精簡圖包），消除每次打開表情選單的網路延遲。
+  - [ ] 轉發訊息支援嵌套與多媒體瀏覽：將 `ChatRoomActivity` 純文字 `AlertDialog` 改為複用 `MessageAdapter` 的可互動 `ListView` 彈窗，支援點擊圖片/語音/影片及遞迴打開多層 `Forward`。
   - [ ] 聊天室內新增「語音錄製」選單（適配純實體方向鍵）。
   - [ ] 將 `MessageAdapter` 滾動預載與本地圖檔快取進一步壓縮以適配 512MB~1GB 舊款按鍵機。
+- [ ] **AnnaHub 多 IM 聚合閘道計畫**（詳見 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）：
+  - [ ] Phase 1：新建 `AnnaHub` C# 服務（PostgreSQL 19 + `Npgsql` + Web 後台含 Passkey + 內建 QQ/Teams）與 `AnnaMessagerNext` Scheme A 統一收件箱 UI。
+  - [ ] Phase 2：Rust `Line-rs` Sidecar 適配器。
+  - [ ] Phase 3：Go `whatsmeow` (WhatsApp) Sidecar 適配器。
 - [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
