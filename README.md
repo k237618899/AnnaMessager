@@ -24,7 +24,7 @@
   - 解決 WP10 無法原生解碼 WebP、HEVC (`hvc1`) 影片及騰訊 SILK 語音的問題，並可限制輸出解析度與碼率（預設寬 640px、24fps、650kbps）節省手機流量。
 - **Microsoft Teams 雙開橋接（`tools/teams-bridge`，可選開關）**：
   - 免 IT 管理員 Entra App 審批、免 Power Automate Premium 授權，透過 Power Automate 標準免費連接器（`Teams Graph HTTP` ＋個人版 `OneDrive`）與 OCI `teams_bridge.py` 轉接成 OneBot v11 WebSocket。
-  - 支援在設定頁隨時開關，於登入 QQ 的同時在專屬的 `MS-Teams`（翻蓋機為 `5.Tms`）分頁獨立收發公司 Teams 的私聊與群聊訊息（未連線時自動隱藏該分頁）。
+  - 支援在設定頁隨時開關，於登入 QQ 的同時在專屬的 `MS-Teams`（翻蓋機為 `5.Tms`）分頁獨立收發公司 Teams 的私聊與群聊訊息（支援文字、QQ 系統表情轉 Emoji 與圖片／收藏表情內嵌發送，未連線時自動隱藏該分頁）。
 
 ---
 

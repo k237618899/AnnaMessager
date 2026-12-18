@@ -105,9 +105,11 @@
 
 ## 第三步：在 `AnnaMessagerNext` 連線
 
-打開 **Lumia 950 XL (WP10M)**、**SH-02L (Android)** 或 **Windows Desktop**：
-- **協定**：`OneBot 11`
-- **伺服器位址**：`ws://<你的OCI_IP>:11491`（或 `wss://你的網域/teams`）
-- **Access Token**：填入你在 `BRIDGE_TOKEN` 設定的密碼。
+打開 **Lumia 950 XL (WP10M)**、**SH-02L (Android)** 或 **Windows Desktop**，進入右上角 **Settings（設定）**：
+- 開啟 **「同時啟用 Microsoft Teams 橋接」**（Android 翻蓋機：`Enable Teams Bridge (Dual IM)`）
+- **Teams Bridge 位址**：`ws://<你的OCI_IP>:11491`（或 `wss://你的網域/teams`，支援 STUN 301/307 重定向）
+- **Teams Bridge Token**：填入你在 `BRIDGE_TOKEN` 設定的密碼，按下 **Save Preferences** 即可連線。
 
-連上後即可直接看到公司 Teams 的最近私聊與群組，並雙向收發文字訊息！
+> 註：
+> - 橋接器會自動從 1 對 1 `chatId` 交集及 `outbox` 回流辨識自身帳號，建議仍於 `teams-bridge.service` 填入正確的 `SELF_EMAIL`。
+> - 連上後即可看到公司 Teams 的最近私聊與群組，並雙向收發文字、QQ 系統表情（自動轉成標準 Unicode Emoji）與圖片／收藏表情（受限於 Power Automate 免費版 OneDrive 觸發器輪詢間隔，發送約有數十秒至 1–2 分鐘延遲）。
