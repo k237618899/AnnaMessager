@@ -104,7 +104,8 @@ class StorageBackend:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
-                    text=True,
+                    encoding="utf-8-sig",
+                    errors="replace",
                     timeout=RCLONE_TIMEOUT_SEC,
                 )
             except subprocess.TimeoutExpired:
@@ -114,13 +115,13 @@ class StorageBackend:
                 log.warning("rclone cat error (%s): %s", target, exc)
                 return None
             if res.returncode == 0:
-                return res.stdout
+                return res.stdout.lstrip("\ufeff")
             if res.stderr.strip():
                 log.warning("rclone cat failed (%s): %s", target, res.stderr.strip())
             return None
         path = BRIDGE_DIR / rel_path
         if path.exists():
-            return path.read_text(encoding="utf-8")
+            return path.read_text(encoding="utf-8-sig").lstrip("\ufeff")
         return None
 
     def list_dir_modtimes(self, rel_dir: str) -> Dict[str, str]:
