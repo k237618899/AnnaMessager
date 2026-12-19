@@ -385,7 +385,7 @@ namespace Anna.Core.State
             var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null || string.IsNullOrEmpty(messageId)) return null;
             var resolved = await backend.GetMessageAsync(targetKey, messageId, cancellationToken).ConfigureAwait(false);
-            if (resolved != null && IsTeamsKey(key))
+            if (resolved != null && !IsHubMode && IsTeamsKey(key))
             {
                 resolved.Conversation = ToTeamsKey(resolved.Conversation);
             }
@@ -1158,7 +1158,7 @@ namespace Anna.Core.State
 
         private IChatBackend ResolveBackendFor(ConversationKey key, out ConversationKey targetKey)
         {
-            if (IsTeamsKey(key))
+            if (!IsHubMode && IsTeamsKey(key))
             {
                 targetKey = FromTeamsKey(key);
                 return _teamsBackend;
