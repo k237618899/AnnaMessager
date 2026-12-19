@@ -96,6 +96,9 @@ namespace Anna.UWP.Views
         private DispatcherTimer _audioProgressTimer;
         private string _playingAudioUrl;
         private string _currentVideoRawUrl;
+        private UnifiedMessage _currentVideoMessage;
+        private VideoSegment _currentVideoSegment;
+        private bool _videoRetryAttempted;
         private CancellationTokenSource _videoTranscodeCts;
         private StorageFile _tempVideoFile;
         private StorageFile _tempAudioFile;
@@ -489,13 +492,37 @@ namespace Anna.UWP.Views
             return false;
         }
 
-        private string RewriteMediaProxyUrl(string kind, string rawUrl)
+        private string RewriteMediaProxyUrl(string kind, string rawUrl, UnifiedMessage msg = null, string fileId = null)
         {
             if (string.IsNullOrWhiteSpace(_mediaProxyBaseUrl) || string.IsNullOrWhiteSpace(rawUrl))
             {
                 return rawUrl;
             }
-            return $"{_mediaProxyBaseUrl.TrimEnd('/')}/{kind}?url={Uri.EscapeDataString(rawUrl)}";
+            var sb = new System.Text.StringBuilder();
+            sb.Append(_mediaProxyBaseUrl.TrimEnd('/'));
+            sb.Append('/');
+            sb.Append(kind);
+            sb.Append("?url=");
+            sb.Append(Uri.EscapeDataString(rawUrl));
+
+            if (_vm != null && msg != null && !string.IsNullOrEmpty(msg.MessageId) &&
+                !msg.MessageId.StartsWith("local_", StringComparison.Ordinal) &&
+                !msg.MessageId.StartsWith("inline_", StringComparison.Ordinal))
+            {
+                if (!string.IsNullOrEmpty(_vm.Conversation.PeerId))
+                {
+                    sb.Append("&chat_id=");
+                    sb.Append(Uri.EscapeDataString(_vm.Conversation.PeerId));
+                }
+                sb.Append("&msg_id=");
+                sb.Append(Uri.EscapeDataString(msg.MessageId));
+            }
+            if (!string.IsNullOrWhiteSpace(fileId))
+            {
+                sb.Append("&file_id=");
+                sb.Append(Uri.EscapeDataString(fileId));
+            }
+            return sb.ToString();
         }
 
         private void RecordImageError(string key, string reason)
@@ -1007,7 +1034,7 @@ namespace Anna.UWP.Views
                 else
                 {
                     var targetUrl = !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
-                        ? RewriteMediaProxyUrl("audio", url)
+                        ? RewriteMediaProxyUrl("audio", url, msg, audio.ResourceId)
                         : url;
                     bytes = await DownloadBytesAsync(targetUrl);
                 }
@@ -1119,23 +1146,26 @@ namespace Anna.UWP.Views
             if (video == null || _vm == null) return;
 
             var url = await _vm.ResolveMediaSegmentUrlAsync(video.Url, video.ResourceId);
-            OpenVideoPreviewUrl(url);
+            OpenVideoPreviewUrl(url, msg, video, isRetry: false);
         }
 
-        private void OpenVideoPreviewUrl(string url)
+        private void OpenVideoPreviewUrl(string url, UnifiedMessage msg = null, VideoSegment video = null, bool isRetry = false)
         {
             if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
 
             StopAudioPlayer();
             CancelVideoTranscode();
             _currentVideoRawUrl = url;
+            _currentVideoMessage = msg;
+            _currentVideoSegment = video;
+            _videoRetryAttempted = isRetry;
             VideoPreviewOverlay.Visibility = Visibility.Visible;
 
             if (!string.IsNullOrWhiteSpace(_mediaProxyBaseUrl))
             {
-                VideoOverlayStatus.Text = "代理轉碼串流中 (H.264)...";
+                VideoOverlayStatus.Text = isRetry ? "重新轉碼串流中 (H.264)..." : "代理轉碼串流中 (H.264)...";
                 VideoTranscodeBtn.Visibility = Visibility.Collapsed;
-                if (Uri.TryCreate(RewriteMediaProxyUrl("video", url), UriKind.Absolute, out var proxyUri))
+                if (Uri.TryCreate(RewriteMediaProxyUrl("video", url, msg, video?.ResourceId), UriKind.Absolute, out var proxyUri))
                 {
                     uri = proxyUri;
                 }
@@ -1237,9 +1267,63 @@ namespace Anna.UWP.Views
             }
         }
 
-        private void VideoPlayer_MediaFailed(object sender, ExceptionRoutedEventArgs e)
+        private void VideoPlayer_MediaOpened(object sender, RoutedEventArgs e)
         {
-            VideoOverlayStatus.Text = "播放器不支援此編碼，請點右側 H.264 轉碼";
+            VideoOverlayStatus.Text = !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
+                ? "播放中 (H.264 代理)"
+                : "影片播放中";
+        }
+
+        private void VideoPlayer_CurrentStateChanged(object sender, RoutedEventArgs e)
+        {
+            switch (VideoPlayer.CurrentState)
+            {
+                case MediaElementState.Opening:
+                    VideoOverlayStatus.Text = !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
+                        ? "代理轉碼串流中 (H.264)..."
+                        : "開啟影片中...";
+                    break;
+                case MediaElementState.Buffering:
+                    VideoOverlayStatus.Text = "緩衝中...";
+                    break;
+                case MediaElementState.Playing:
+                    VideoOverlayStatus.Text = !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
+                        ? "播放中 (H.264 代理)"
+                        : "影片播放中";
+                    break;
+            }
+        }
+
+        private async void VideoPlayer_MediaFailed(object sender, ExceptionRoutedEventArgs e)
+        {
+            if (!_videoRetryAttempted && _vm != null && _currentVideoMessage != null && _currentVideoSegment != null)
+            {
+                _videoRetryAttempted = true;
+                VideoOverlayStatus.Text = "影片連結可能已過期，重新取得中...";
+                var prevUrl = _currentVideoRawUrl;
+                try
+                {
+                    var freshUrl = await _vm.RefreshVideoUrlAsync(_currentVideoMessage, _currentVideoSegment);
+                    if (!string.IsNullOrWhiteSpace(freshUrl) && !string.Equals(freshUrl, prevUrl, StringComparison.Ordinal))
+                    {
+                        OpenVideoPreviewUrl(freshUrl, _currentVideoMessage, _currentVideoSegment, isRetry: true);
+                        return;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(_mediaProxyBaseUrl))
+            {
+                var detail = string.IsNullOrWhiteSpace(e?.ErrorMessage) ? "不支援的格式或連結已過期" : e.ErrorMessage;
+                VideoOverlayStatus.Text = $"代理播放失敗: {detail}";
+            }
+            else
+            {
+                VideoOverlayStatus.Text = "播放器不支援此編碼，請點右側 H.264 轉碼";
+            }
         }
 
         private void CancelVideoTranscode()
@@ -1273,6 +1357,9 @@ namespace Anna.UWP.Views
             {
             }
             _currentVideoRawUrl = null;
+            _currentVideoMessage = null;
+            _currentVideoSegment = null;
+            _videoRetryAttempted = false;
             var oldVideo = _tempVideoFile;
             _tempVideoFile = null;
             var _ = CleanupTempFileAsync(oldVideo);

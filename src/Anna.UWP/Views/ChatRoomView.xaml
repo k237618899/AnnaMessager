@@ -987,8 +987,9 @@
                 Grid.Row="1"
                 AreTransportControlsEnabled="True"
                 AutoPlay="True"
+                CurrentStateChanged="VideoPlayer_CurrentStateChanged"
                 MediaFailed="VideoPlayer_MediaFailed"
-                RealTimePlayback="True"
+                MediaOpened="VideoPlayer_MediaOpened"
                 Stretch="Uniform" />
         </Grid>
 

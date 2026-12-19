@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using Anna.Core.Backends.OneBot11;
 using Anna.Core.Domain;
 using AnnaHub.Contracts;
+using Newtonsoft.Json.Linq;
 
 namespace Anna.Core.Backends.AnnaHub
 {
@@ -101,11 +103,38 @@ namespace Anna.Core.Backends.AnnaHub
                     };
 
                 case "forward":
-                    return new ForwardSegment
+                    var fwd = new ForwardSegment
                     {
                         ForwardId = dto.TargetId ?? dto.FileId ?? string.Empty,
                         Title = dto.TargetName ?? dto.Text
                     };
+                    JArray inlineNodes = dto.Raw as JArray;
+                    if (inlineNodes == null && dto.Raw is JObject rawObj)
+                    {
+                        inlineNodes = rawObj["messages"] as JArray
+                            ?? rawObj["message"] as JArray
+                            ?? rawObj["content"] as JArray;
+                    }
+                    if (inlineNodes != null && inlineNodes.Count > 0)
+                    {
+                        var inlineList = OneBot11SegmentCodec.ParseForwardNodes(inlineNodes);
+                        if (inlineList.Count > 0)
+                        {
+                            fwd.InlineMessages = inlineList;
+                            if (string.IsNullOrEmpty(fwd.ForwardId))
+                            {
+                                fwd.ForwardId = $"inline_{Guid.NewGuid():N}";
+                            }
+                            fwd.Title = $"聊天記錄 ({inlineList.Count} 條)";
+                            for (int i = 0; i < Math.Min(3, inlineList.Count); i++)
+                            {
+                                var previewLine = SegmentPreviewFormatter.ToSingleLinePreview(
+                                    SegmentPreviewFormatter.FormatFriendlyPreview(inlineList[i]), 42);
+                                fwd.PreviewLines.Add($"{inlineList[i].SenderName}: {previewLine}");
+                            }
+                        }
+                    }
+                    return fwd;
 
                 default:
                     return new UnsupportedSegment

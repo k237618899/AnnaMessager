@@ -21,6 +21,11 @@ namespace Anna.Core.Backends.OneBot11
                 return ParseArray(arr);
             }
 
+            if (messageToken is JObject singleObj)
+            {
+                return ParseArray(new JArray(singleObj));
+            }
+
             var raw = messageToken?.Type == JTokenType.String
                 ? messageToken.ToString()
                 : rawMessage ?? messageToken?.ToString() ?? string.Empty;

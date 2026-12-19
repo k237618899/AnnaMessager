@@ -769,6 +769,60 @@ namespace Anna.Core.ViewModels
             return segment.Url;
         }
 
+        public async Task<string> RefreshVideoUrlAsync(UnifiedMessage msg, VideoSegment segment)
+        {
+            if (segment == null || !_conversation.IsValid) return null;
+
+            if (msg != null && !string.IsNullOrEmpty(msg.MessageId) &&
+                !msg.MessageId.StartsWith("local_", StringComparison.Ordinal) &&
+                !msg.MessageId.StartsWith("inline_", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var latest = await _store.ResolveMessageAsync(_conversation, msg.MessageId, forceRemote: true).ConfigureAwait(false);
+                    var freshSeg = latest?.Segments?.OfType<VideoSegment>().FirstOrDefault(s =>
+                        !string.IsNullOrEmpty(segment.ResourceId) &&
+                        string.Equals(s.ResourceId, segment.ResourceId, StringComparison.Ordinal))
+                        ?? latest?.Segments?.OfType<VideoSegment>().FirstOrDefault();
+
+                    if (freshSeg != null)
+                    {
+                        var freshUrl = freshSeg.Url;
+                        if (string.IsNullOrEmpty(freshUrl) && !string.IsNullOrEmpty(freshSeg.ResourceId))
+                        {
+                            freshUrl = await _store.ResolveMediaUrlAsync(freshSeg.ResourceId).ConfigureAwait(false);
+                        }
+                        if (!string.IsNullOrEmpty(freshUrl))
+                        {
+                            var oldKey = !string.IsNullOrEmpty(segment.ResourceId) ? segment.ResourceId : segment.Url;
+                            if (!string.IsNullOrEmpty(oldKey))
+                            {
+                                _mediaUrlCache[oldKey] = freshUrl;
+                            }
+                            segment.Url = freshUrl;
+                            return freshUrl;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            if (!string.IsNullOrEmpty(segment.ResourceId))
+            {
+                var resolved = await _store.ResolveMediaUrlAsync(segment.ResourceId).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, segment.ResourceId, StringComparison.Ordinal))
+                {
+                    _mediaUrlCache[segment.ResourceId] = resolved;
+                    segment.Url = resolved;
+                    return resolved;
+                }
+            }
+
+            return segment.Url;
+        }
+
         private async Task<string> ResolveAndCacheAsync(string key, string resourceId)
         {
             try
@@ -1002,12 +1056,15 @@ namespace Anna.Core.ViewModels
             var conv = _conversation;
             foreach (var msg in messages.ToList())
             {
-                var fwdSeg = msg?.Segments?.OfType<ForwardSegment>().FirstOrDefault();
-                if (fwdSeg == null || string.IsNullOrEmpty(fwdSeg.ForwardId) || (fwdSeg.PreviewLines != null && fwdSeg.PreviewLines.Count > 0))
+                if (msg?.Segments == null) continue;
+                foreach (var fwdSeg in msg.Segments.OfType<ForwardSegment>())
                 {
-                    continue;
+                    if (string.IsNullOrEmpty(fwdSeg.ForwardId) || (fwdSeg.PreviewLines != null && fwdSeg.PreviewLines.Count > 0))
+                    {
+                        continue;
+                    }
+                    var _ = FetchForwardAndUpdateAsync(conv, msg, fwdSeg);
                 }
-                var _ = FetchForwardAndUpdateAsync(conv, msg, fwdSeg);
             }
         }
 

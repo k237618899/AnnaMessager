@@ -318,82 +318,116 @@ namespace Anna.Android
             ShowMessageActionsDialog(_vm.Messages[e.Position]);
         }
 
-        private void ShowMessageActionsDialog(UnifiedMessage msg)
+        private void ShowMessageActionsDialog(UnifiedMessage msg, bool isInsideForward = false)
         {
-            var firstImg = msg.Segments.OfType<ImageSegment>().FirstOrDefault();
-            var replySeg = msg.Segments.OfType<ReplySegment>().FirstOrDefault();
-            var forwardSeg = msg.Segments.OfType<ForwardSegment>().FirstOrDefault();
-            var audioSeg = msg.Segments.OfType<AudioSegment>().FirstOrDefault();
-            var videoSeg = msg.Segments.OfType<VideoSegment>().FirstOrDefault();
-            var fileSeg = msg.Segments.OfType<FileSegment>().FirstOrDefault();
+            var actions = new List<(string Label, Func<System.Threading.Tasks.Task> Run)>();
 
-            var actions = new List<string>();
-            if (firstImg != null) actions.Add("View Image");
-            if (forwardSeg != null && !string.IsNullOrEmpty(forwardSeg.ForwardId)) actions.Add("View Forwarded");
-            if (audioSeg != null) actions.Add("Play Audio");
-            if (videoSeg != null) actions.Add("Play Video");
-            if (fileSeg != null) actions.Add("Open File");
-            if (replySeg != null && !string.IsNullOrEmpty(replySeg.TargetMessageId)) actions.Add("Jump to Quoted");
-            actions.Add("Reply");
-            actions.Add("Copy Text");
-            if (msg.IsFromSelf) actions.Add("Recall");
-
-            new AlertDialog.Builder(this)!
-                .SetTitle(msg.SenderName)!
-                .SetItems(actions.ToArray(), async (_, args) =>
+            var images = msg.Segments.OfType<ImageSegment>().ToList();
+            for (int i = 0; i < images.Count; i++)
+            {
+                var img = images[i];
+                var label = images.Count == 1 ? "View Image" : $"View Image {i + 1}";
+                actions.Add((label, async () =>
                 {
-                    var chosen = actions[args.Which];
-                    if (chosen == "View Image" && firstImg != null)
+                    var url = await _vm.ResolveImageUrlAsync(img);
+                    if (string.IsNullOrEmpty(url) && !isInsideForward)
                     {
-                        var url = await _vm.ResolveImageUrlAsync(firstImg);
-                        if (!string.IsNullOrEmpty(url))
-                        {
-                            var intent = new Intent(this, typeof(ImageViewerActivity));
-                            intent.PutExtra("image_url", url);
-                            StartActivity(intent);
-                        }
+                        url = await _vm.RefreshImageUrlAsync(msg, img);
                     }
-                    else if (chosen == "View Forwarded" && forwardSeg != null)
+                    if (!string.IsNullOrEmpty(url))
                     {
-                        await ShowForwardDialogAsync(forwardSeg);
+                        var intent = new Intent(this, typeof(ImageViewerActivity));
+                        intent.PutExtra("image_url", url);
+                        StartActivity(intent);
                     }
-                    else if (chosen == "Play Audio" && audioSeg != null)
+                    else
                     {
-                        var url = await _vm.ResolveAudioUrlAsync(msg, audioSeg);
-                        OpenExternalMediaIntent(url, "audio/*", "No audio player available.");
+                        Toast.MakeText(this, "Image URL unavailable.", ToastLength.Short)?.Show();
                     }
-                    else if (chosen == "Play Video" && videoSeg != null)
+                }));
+            }
+
+            var forwards = msg.Segments.OfType<ForwardSegment>()
+                .Where(f => !string.IsNullOrEmpty(f.ForwardId) || (f.InlineMessages != null && f.InlineMessages.Count > 0))
+                .ToList();
+            for (int i = 0; i < forwards.Count; i++)
+            {
+                var fwd = forwards[i];
+                var label = forwards.Count == 1
+                    ? (!string.IsNullOrWhiteSpace(fwd.Title) ? $"View Forwarded ({fwd.Title})" : "View Forwarded")
+                    : $"View Forwarded {i + 1}";
+                actions.Add((label, () => ShowForwardDialogAsync(fwd)));
+            }
+
+            var audios = msg.Segments.OfType<AudioSegment>().ToList();
+            for (int i = 0; i < audios.Count; i++)
+            {
+                var aud = audios[i];
+                var label = audios.Count == 1 ? "Play Audio" : $"Play Audio {i + 1}";
+                actions.Add((label, async () =>
+                {
+                    var url = await _vm.ResolveAudioUrlAsync(isInsideForward ? null : msg, aud);
+                    OpenExternalMediaIntent(url, "audio/*", "No audio player available.");
+                }));
+            }
+
+            var videos = msg.Segments.OfType<VideoSegment>().ToList();
+            for (int i = 0; i < videos.Count; i++)
+            {
+                var vid = videos[i];
+                var label = videos.Count == 1 ? "Play Video" : $"Play Video {i + 1}";
+                actions.Add((label, async () =>
+                {
+                    var url = await _vm.ResolveMediaSegmentUrlAsync(vid.Url, vid.ResourceId);
+                    if (string.IsNullOrEmpty(url) && !isInsideForward)
                     {
-                        var url = await _vm.ResolveMediaSegmentUrlAsync(videoSeg.Url, videoSeg.ResourceId);
+                        url = await _vm.RefreshVideoUrlAsync(msg, vid);
+                    }
+                    OpenExternalMediaIntent(url, "video/*", "No video player available.");
+                }));
+            }
+
+            var files = msg.Segments.OfType<FileSegment>().ToList();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var fileSeg = files[i];
+                var label = string.IsNullOrWhiteSpace(fileSeg.FileName)
+                    ? (files.Count == 1 ? "Open File" : $"Open File {i + 1}")
+                    : $"Open File: {fileSeg.FileName}";
+                actions.Add((label, async () =>
+                {
+                    var url = await _vm.ResolveFileUrlAsync(fileSeg);
+                    var nameLower = (fileSeg.FileName ?? string.Empty).ToLowerInvariant();
+                    if (!string.IsNullOrEmpty(url) &&
+                        (nameLower.EndsWith(".jpg") || nameLower.EndsWith(".jpeg") || nameLower.EndsWith(".png") || nameLower.EndsWith(".gif") || nameLower.EndsWith(".bmp") || nameLower.EndsWith(".webp")))
+                    {
+                        var intent = new Intent(this, typeof(ImageViewerActivity));
+                        intent.PutExtra("image_url", url);
+                        StartActivity(intent);
+                    }
+                    else if (!string.IsNullOrEmpty(url) &&
+                             (nameLower.EndsWith(".mp4") || nameLower.EndsWith(".mkv") || nameLower.EndsWith(".mov") || nameLower.EndsWith(".webm") || nameLower.EndsWith(".avi")))
+                    {
                         OpenExternalMediaIntent(url, "video/*", "No video player available.");
                     }
-                    else if (chosen == "Open File" && fileSeg != null)
+                    else if (!string.IsNullOrEmpty(url) &&
+                             (nameLower.EndsWith(".mp3") || nameLower.EndsWith(".wav") || nameLower.EndsWith(".m4a") || nameLower.EndsWith(".amr") || nameLower.EndsWith(".ogg")))
                     {
-                        var url = await _vm.ResolveFileUrlAsync(fileSeg);
-                        var nameLower = (fileSeg.FileName ?? string.Empty).ToLowerInvariant();
-                        if (!string.IsNullOrEmpty(url) &&
-                            (nameLower.EndsWith(".jpg") || nameLower.EndsWith(".jpeg") || nameLower.EndsWith(".png") || nameLower.EndsWith(".gif") || nameLower.EndsWith(".bmp")))
-                        {
-                            var intent = new Intent(this, typeof(ImageViewerActivity));
-                            intent.PutExtra("image_url", url);
-                            StartActivity(intent);
-                        }
-                        else if (!string.IsNullOrEmpty(url) &&
-                                 (nameLower.EndsWith(".mp4") || nameLower.EndsWith(".mkv") || nameLower.EndsWith(".mov") || nameLower.EndsWith(".webm") || nameLower.EndsWith(".avi")))
-                        {
-                            OpenExternalMediaIntent(url, "video/*", "No video player available.");
-                        }
-                        else if (!string.IsNullOrEmpty(url) &&
-                                 (nameLower.EndsWith(".mp3") || nameLower.EndsWith(".wav") || nameLower.EndsWith(".m4a") || nameLower.EndsWith(".amr") || nameLower.EndsWith(".ogg")))
-                        {
-                            OpenExternalMediaIntent(url, "audio/*", "No audio player available.");
-                        }
-                        else
-                        {
-                            OpenExternalMediaIntent(url, "*/*", "No app available to open file.");
-                        }
+                        OpenExternalMediaIntent(url, "audio/*", "No audio player available.");
                     }
-                    else if (chosen == "Jump to Quoted" && replySeg != null)
+                    else
+                    {
+                        OpenExternalMediaIntent(url, "*/*", "No app available to open file.");
+                    }
+                }));
+            }
+
+            if (!isInsideForward)
+            {
+                var replySeg = msg.Segments.OfType<ReplySegment>().FirstOrDefault();
+                if (replySeg != null && !string.IsNullOrEmpty(replySeg.TargetMessageId))
+                {
+                    actions.Add(("Jump to Quoted", async () =>
                     {
                         var target = await _vm.LocateOrLoadMessageAsync(replySeg.TargetMessageId);
                         if (target != null)
@@ -401,24 +435,41 @@ namespace Anna.Android
                             var idx = _vm.Messages.IndexOf(target);
                             if (idx >= 0) _messageList.SetSelection(idx);
                         }
-                    }
-                    else if (chosen == "Reply")
+                    }));
+                }
+
+                actions.Add(("Reply", () =>
+                {
+                    _vm.ReplyTarget = msg;
+                    _inputBox.RequestFocus();
+                    return System.Threading.Tasks.Task.CompletedTask;
+                }));
+            }
+
+            actions.Add(("Copy Text", () =>
+            {
+                var cm = GetSystemService(ClipboardService) as global::Android.Content.ClipboardManager;
+                if (cm != null)
+                {
+                    cm.PrimaryClip = ClipData.NewPlainText("msg", msg.GetPreviewText());
+                    Toast.MakeText(this, "Copied", ToastLength.Short)?.Show();
+                }
+                return System.Threading.Tasks.Task.CompletedTask;
+            }));
+
+            if (!isInsideForward && msg.IsFromSelf)
+            {
+                actions.Add(("Recall", () => _vm.RecallCommand.ExecuteAsync(msg)));
+            }
+
+            var labels = actions.Select(a => a.Label).ToArray();
+            new AlertDialog.Builder(this)!
+                .SetTitle(msg.SenderName)!
+                .SetItems(labels, async (_, args) =>
+                {
+                    if (args.Which >= 0 && args.Which < actions.Count)
                     {
-                        _vm.ReplyTarget = msg;
-                        _inputBox.RequestFocus();
-                    }
-                    else if (chosen == "Copy Text")
-                    {
-                        var cm = GetSystemService(ClipboardService) as global::Android.Content.ClipboardManager;
-                        if (cm != null)
-                        {
-                            cm.PrimaryClip = ClipData.NewPlainText("msg", msg.GetPreviewText());
-                            Toast.MakeText(this, "Copied", ToastLength.Short)?.Show();
-                        }
-                    }
-                    else if (chosen == "Recall")
-                    {
-                        await _vm.RecallCommand.ExecuteAsync(msg);
+                        await actions[args.Which].Run();
                     }
                 })!
                 .Show();
@@ -493,9 +544,7 @@ namespace Anna.Android
 
         private async System.Threading.Tasks.Task ShowForwardDialogAsync(ForwardSegment forwardSeg)
         {
-            IList<UnifiedMessage> items = forwardSeg.InlineMessages != null && forwardSeg.InlineMessages.Count > 0
-                ? forwardSeg.InlineMessages
-                : await _vm.GetForwardDetailsAsync(forwardSeg.ForwardId);
+            IList<UnifiedMessage> items = await _vm.GetForwardDetailsAsync(forwardSeg);
 
             if (items == null || items.Count == 0)
             {
@@ -514,7 +563,8 @@ namespace Anna.Android
             };
             listView.SetDrawSelectorOnTop(true);
             listView.SetSelector(Resource.Drawable.dpad_list_selector);
-            listView.Adapter = new MessageAdapter(this, _vm, items, _lowBandwidth);
+            var innerAdapter = new MessageAdapter(this, _vm, items, _lowBandwidth, isInsideForward: true);
+            listView.Adapter = innerAdapter;
 
             var dialog = new AlertDialog.Builder(this)!
                 .SetTitle(string.IsNullOrEmpty(forwardSeg.Title) ? $"Forwarded ({items.Count})" : forwardSeg.Title)!
@@ -522,12 +572,28 @@ namespace Anna.Android
                 .SetPositiveButton("Close", (_, __) => { })!
                 .Create()!;
 
+            void OnInnerPropChanged(object? s, System.ComponentModel.PropertyChangedEventArgs ev)
+            {
+                RunOnUiThread(() => innerAdapter.NotifyDataSetChanged());
+            }
+            foreach (var innerMsg in items)
+            {
+                if (innerMsg != null) innerMsg.PropertyChanged += OnInnerPropChanged;
+            }
+            dialog.DismissEvent += (_, __) =>
+            {
+                foreach (var innerMsg in items)
+                {
+                    if (innerMsg != null) innerMsg.PropertyChanged -= OnInnerPropChanged;
+                }
+            };
+
             listView.ItemClick += (_, args) =>
             {
                 if (args.Position >= 0 && args.Position < items.Count)
                 {
                     var inner = items[args.Position];
-                    ShowMessageActionsDialog(inner);
+                    ShowMessageActionsDialog(inner, isInsideForward: true);
                 }
             };
 
@@ -788,17 +854,20 @@ namespace Anna.Android
 
         private sealed class MessageAdapter : BaseAdapter<UnifiedMessage>
         {
+            private const int MaxInlineImages = 6;
             private readonly Context _ctx;
             private readonly ChatRoomViewModel _vm;
             private readonly IList<UnifiedMessage> _items;
             private readonly bool _lowBandwidth;
+            private readonly bool _isInsideForward;
 
-            public MessageAdapter(Context ctx, ChatRoomViewModel vm, IList<UnifiedMessage> items, bool lowBandwidth)
+            public MessageAdapter(Context ctx, ChatRoomViewModel vm, IList<UnifiedMessage> items, bool lowBandwidth, bool isInsideForward = false)
             {
                 _ctx = ctx;
                 _vm = vm;
                 _items = items;
                 _lowBandwidth = lowBandwidth;
+                _isInsideForward = isInsideForward;
             }
 
             public override UnifiedMessage this[int position] => _items[position];
@@ -827,7 +896,26 @@ namespace Anna.Android
                 holder.Meta.Text = $"{titlePrefix}{senderLabel} · {msg.Timestamp.ToLocalTime():HH:mm}";
                 holder.Meta.SetTextColor(Color.ParseColor(msg.IsFromSelf ? "#6B4FA2" : "#666677"));
 
-                var preview = SegmentPreviewFormatter.FormatNonImagePreview(msg);
+                var hasDedicatedAttachments = msg.Segments.Any(s =>
+                    s is VideoSegment || s is AudioSegment || s is FileSegment || s is ForwardSegment);
+
+                string preview;
+                if (msg.SendState == MessageSendState.Recalled)
+                {
+                    preview = "[Message recalled]";
+                }
+                else if (hasDedicatedAttachments)
+                {
+                    var textParts = msg.Segments
+                        .Where(s => !(s is ImageSegment) && !(s is VideoSegment) && !(s is AudioSegment) && !(s is FileSegment) && !(s is ForwardSegment))
+                        .ToList();
+                    preview = textParts.Count > 0 ? SegmentPreviewFormatter.BuildPreviewText(textParts).Trim() : string.Empty;
+                }
+                else
+                {
+                    preview = SegmentPreviewFormatter.FormatNonImagePreview(msg);
+                }
+
                 foreach (var face in msg.Segments.OfType<FaceSegment>())
                 {
                     if (!string.IsNullOrEmpty(face.FaceId))
@@ -840,48 +928,158 @@ namespace Anna.Android
                 holder.Body.SetTextColor(Color.ParseColor("#222222"));
                 holder.Body.SetLinkTextColor(Color.ParseColor("#1565C0"));
 
-                var imgSeg = !_lowBandwidth ? msg.Segments.OfType<ImageSegment>().FirstOrDefault(s => !string.IsNullOrEmpty(s.Url) || !string.IsNullOrEmpty(s.ResourceId) || !string.IsNullOrEmpty(s.Base64Data)) : null;
-                if (imgSeg != null)
+                var attachSummary = BuildAttachmentSummary(msg);
+                if (!string.IsNullOrEmpty(attachSummary))
                 {
-                    var token = $"{msg.MessageId}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
-                    var hasText = !string.IsNullOrEmpty(preview);
-                    holder.PendingImageToken = token;
-                    if (!hasText)
+                    holder.Attachments.Text = attachSummary;
+                    holder.Attachments.Visibility = ViewStates.Visible;
+                }
+                else
+                {
+                    holder.Attachments.Text = string.Empty;
+                    holder.Attachments.Visibility = ViewStates.Gone;
+                }
+
+                var imgSegs = !_lowBandwidth
+                    ? msg.Segments.OfType<ImageSegment>()
+                        .Where(s => !string.IsNullOrEmpty(s.Url) || !string.IsNullOrEmpty(s.ResourceId) || !string.IsNullOrEmpty(s.Base64Data))
+                        .Take(MaxInlineImages)
+                        .ToList()
+                    : new List<ImageSegment>();
+
+                var totalImgCount = msg.Segments.OfType<ImageSegment>().Count();
+                if (_lowBandwidth && totalImgCount > 0 && string.IsNullOrEmpty(preview))
+                {
+                    holder.Body.Text = totalImgCount == 1 ? "[圖片]" : $"[圖片 x{totalImgCount}]";
+                    holder.Body.Visibility = ViewStates.Visible;
+                }
+
+                var tokenBase = $"{msg.MessageId}|{position}|{imgSegs.Count}";
+                holder.PendingImageToken = tokenBase;
+
+                if (imgSegs.Count > 0)
+                {
+                    holder.ThumbsContainer.Visibility = ViewStates.Visible;
+                    var hasTextOrAttach = !string.IsNullOrEmpty(preview) || !string.IsNullOrEmpty(attachSummary);
+                    if (!hasTextOrAttach)
                     {
-                        holder.Body.Text = "[圖片載入中...]";
+                        holder.Body.Text = imgSegs.Count == 1 ? "[圖片載入中...]" : $"[圖片載入中 ({imgSegs.Count})...]";
                         holder.Body.Visibility = ViewStates.Visible;
                     }
 
-                    if (!string.IsNullOrEmpty(imgSeg.Base64Data))
+                    for (int i = 0; i < holder.ThumbViews.Length; i++)
                     {
-                        holder.Thumb.Tag = null;
-                        holder.Thumb.Visibility = ViewStates.Gone;
-                        AndroidAppServices.Current.ImageLoader.LoadBase64Into(holder.Thumb, imgSeg.Base64Data, 240);
-                        if (!hasText) holder.Body.Visibility = ViewStates.Gone;
+                        var iv = holder.ThumbViews[i];
+                        if (i >= imgSegs.Count)
+                        {
+                            iv.Tag = null;
+                            iv.SetImageDrawable(null);
+                            iv.Visibility = ViewStates.Gone;
+                            continue;
+                        }
+
+                        var imgSeg = imgSegs[i];
+                        var slotToken = $"{tokenBase}|{i}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
+                        if (!string.IsNullOrEmpty(imgSeg.Base64Data))
+                        {
+                            iv.Tag = null;
+                            iv.Visibility = ViewStates.Gone;
+                            AndroidAppServices.Current.ImageLoader.LoadBase64Into(iv, imgSeg.Base64Data, 240);
+                            if (!hasTextOrAttach && i == 0) holder.Body.Visibility = ViewStates.Gone;
+                        }
+                        else if (!string.IsNullOrEmpty(imgSeg.Url))
+                        {
+                            LoadUrlWithRefreshFallback(holder, iv, msg, imgSeg, tokenBase, imgSeg.Url!, hasTextOrAttach, i == 0, allowRefresh: !_isInsideForward);
+                        }
+                        else
+                        {
+                            iv.Tag = null;
+                            iv.Visibility = ViewStates.Gone;
+                            _ = BindImageAsync(holder, iv, msg, imgSeg, tokenBase, hasTextOrAttach, i == 0);
+                        }
                     }
-                    else if (!string.IsNullOrEmpty(imgSeg.Url))
+
+                    if (totalImgCount > MaxInlineImages)
                     {
-                        // Synchronous cache hit avoids flicker on NotifyDataSetChanged!
-                        LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, imgSeg.Url!, hasText, allowRefresh: true);
-                    }
-                    else
-                    {
-                        holder.Thumb.Tag = null;
-                        holder.Thumb.Visibility = ViewStates.Gone;
-                        _ = BindImageAsync(holder, msg, imgSeg, token, hasText);
+                        holder.Attachments.Text = string.IsNullOrEmpty(holder.Attachments.Text)
+                            ? $"[還有 {totalImgCount - MaxInlineImages} 張圖片，點擊查看]"
+                            : $"{holder.Attachments.Text}\n[還有 {totalImgCount - MaxInlineImages} 張圖片，點擊查看]";
+                        holder.Attachments.Visibility = ViewStates.Visible;
                     }
                 }
                 else
                 {
-                    holder.PendingImageToken = null;
-                    holder.Thumb.Tag = null;
-                    holder.Thumb.Visibility = ViewStates.Gone;
+                    holder.ThumbsContainer.Visibility = ViewStates.Gone;
+                    foreach (var iv in holder.ThumbViews)
+                    {
+                        iv.Tag = null;
+                        iv.Visibility = ViewStates.Gone;
+                    }
                 }
 
                 return holder.Container;
             }
 
-            private void LoadUrlWithRefreshFallback(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token, string? urlToLoad, bool hasText, bool allowRefresh)
+            private static string BuildAttachmentSummary(UnifiedMessage msg)
+            {
+                var lines = new List<string>();
+                foreach (var seg in msg.Segments)
+                {
+                    switch (seg)
+                    {
+                        case VideoSegment vid:
+                            lines.Add("🎬 影片 (點擊播放)");
+                            break;
+                        case AudioSegment aud:
+                            lines.Add(aud.DurationSeconds > 0
+                                ? $"🔊 語音 {aud.DurationSeconds}\" (點擊播放)"
+                                : "🔊 語音 (點擊播放)");
+                            break;
+                        case FileSegment file:
+                            var sizeText = FormatFileSize(file.FileSizeBytes);
+                            var name = string.IsNullOrWhiteSpace(file.FileName) ? "未命名檔案" : file.FileName;
+                            lines.Add(string.IsNullOrEmpty(sizeText)
+                                ? $"📎 檔案: {name}"
+                                : $"📎 檔案: {name} ({sizeText})");
+                            break;
+                        case ForwardSegment fwd:
+                            var title = !string.IsNullOrWhiteSpace(fwd.Title)
+                                ? fwd.Title
+                                : (fwd.InlineMessages != null && fwd.InlineMessages.Count > 0
+                                    ? $"聊天記錄 ({fwd.InlineMessages.Count} 條)"
+                                    : "合併轉發聊天記錄");
+                            lines.Add($"📋 {title} (點擊展開)");
+                            if (fwd.PreviewLines != null && fwd.PreviewLines.Count > 0)
+                            {
+                                foreach (var pl in fwd.PreviewLines.Take(3))
+                                {
+                                    lines.Add($"   {pl}");
+                                }
+                            }
+                            break;
+                    }
+                }
+                return string.Join("\n", lines);
+            }
+
+            private static string FormatFileSize(long bytes)
+            {
+                if (bytes <= 0) return string.Empty;
+                if (bytes < 1024) return $"{bytes} B";
+                if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+                return $"{bytes / (1024.0 * 1024.0):F1} MB";
+            }
+
+            private void LoadUrlWithRefreshFallback(
+                Holder holder,
+                ImageView targetView,
+                UnifiedMessage msg,
+                ImageSegment imgSeg,
+                string token,
+                string? urlToLoad,
+                bool hasText,
+                bool isFirstSlot,
+                bool allowRefresh)
             {
                 if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
 
@@ -889,8 +1087,8 @@ namespace Anna.Android
                 {
                     if (!allowRefresh)
                     {
-                        holder.Thumb.Visibility = ViewStates.Gone;
-                        if (!hasText)
+                        targetView.Visibility = ViewStates.Gone;
+                        if (!hasText && isFirstSlot)
                         {
                             holder.Body.Text = "[圖片載入失敗]";
                             holder.Body.Visibility = ViewStates.Visible;
@@ -901,13 +1099,13 @@ namespace Anna.Android
                     {
                         var refreshed = await _vm.RefreshImageUrlAsync(msg, imgSeg).ConfigureAwait(false);
                         if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
-                        ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, refreshed, hasText, false));
+                        ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, targetView, msg, imgSeg, token, refreshed, hasText, isFirstSlot, false));
                     });
                     return;
                 }
 
                 AndroidAppServices.Current.ImageLoader.LoadInto(
-                    holder.Thumb,
+                    targetView,
                     urlToLoad,
                     240,
                     onFailed: () =>
@@ -915,8 +1113,8 @@ namespace Anna.Android
                         if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
                         if (!allowRefresh)
                         {
-                            holder.Thumb.Visibility = ViewStates.Gone;
-                            if (!hasText)
+                            targetView.Visibility = ViewStates.Gone;
+                            if (!hasText && isFirstSlot)
                             {
                                 holder.Body.Text = "[圖片載入失敗]";
                                 holder.Body.Visibility = ViewStates.Visible;
@@ -930,7 +1128,7 @@ namespace Anna.Android
                             {
                                 ((Activity)_ctx).RunOnUiThread(() =>
                                 {
-                                    if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText)
+                                    if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText && isFirstSlot)
                                     {
                                         holder.Body.Text = "[圖片載入失敗]";
                                         holder.Body.Visibility = ViewStates.Visible;
@@ -938,23 +1136,30 @@ namespace Anna.Android
                                 });
                                 return;
                             }
-                            ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, refreshed, hasText, false));
+                            ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, targetView, msg, imgSeg, token, refreshed, hasText, isFirstSlot, false));
                         });
                     },
                     onSuccess: () =>
                     {
-                        if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText)
+                        if (string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal) && !hasText && isFirstSlot)
                         {
                             holder.Body.Visibility = ViewStates.Gone;
                         }
                     });
             }
 
-            private async System.Threading.Tasks.Task BindImageAsync(Holder holder, UnifiedMessage msg, ImageSegment imgSeg, string token, bool hasText)
+            private async System.Threading.Tasks.Task BindImageAsync(
+                Holder holder,
+                ImageView targetView,
+                UnifiedMessage msg,
+                ImageSegment imgSeg,
+                string token,
+                bool hasText,
+                bool isFirstSlot)
             {
                 var resolved = await _vm.ResolveImageUrlAsync(imgSeg).ConfigureAwait(false);
                 if (!string.Equals(holder.PendingImageToken, token, StringComparison.Ordinal)) return;
-                ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, msg, imgSeg, token, resolved, hasText, true));
+                ((Activity)_ctx).RunOnUiThread(() => LoadUrlWithRefreshFallback(holder, targetView, msg, imgSeg, token, resolved, hasText, isFirstSlot, !_isInsideForward));
             }
 
             private Holder CreateHolder()
@@ -990,37 +1195,76 @@ namespace Anna.Android
                     LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
                 body.SetTextSize(ComplexUnitType.Dip, 15f);
-                var thumb = new ImageView(_ctx) { Visibility = ViewStates.Gone };
-                thumb.SetAdjustViewBounds(true);
-                thumb.SetMaxHeight((int)(220 * d));
+
+                var attachments = new TextView(_ctx)
+                {
+                    Visibility = ViewStates.Gone,
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                attachments.SetTextSize(ComplexUnitType.Dip, 12.5f);
+                attachments.SetTextColor(Color.ParseColor("#4A3B69"));
+                attachments.SetBackgroundColor(Color.ParseColor("#F4F1FA"));
+                attachments.SetPadding((int)(6 * d), (int)(4 * d), (int)(6 * d), (int)(4 * d));
+                ((LinearLayout.LayoutParams)attachments.LayoutParameters).SetMargins(0, (int)(3 * d), 0, (int)(2 * d));
+
+                var thumbsContainer = new LinearLayout(_ctx)
+                {
+                    Orientation = Orientation.Vertical,
+                    Visibility = ViewStates.Gone,
+                    LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                };
+                var thumbViews = new ImageView[MaxInlineImages];
+                for (int i = 0; i < MaxInlineImages; i++)
+                {
+                    var iv = new ImageView(_ctx) { Visibility = ViewStates.Gone };
+                    iv.SetAdjustViewBounds(true);
+                    iv.SetMaxHeight((int)(220 * d));
+                    var ivLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+                    if (i > 0) ivLp.SetMargins(0, (int)(4 * d), 0, 0);
+                    iv.LayoutParameters = ivLp;
+                    thumbsContainer.AddView(iv);
+                    thumbViews[i] = iv;
+                }
 
                 contentCol.AddView(meta);
                 contentCol.AddView(body);
-                contentCol.AddView(thumb);
+                contentCol.AddView(attachments);
+                contentCol.AddView(thumbsContainer);
                 container.AddView(avatar);
                 container.AddView(contentCol);
 
-                var h = new Holder(container, avatar, meta, body, thumb);
+                var h = new Holder(container, avatar, meta, body, attachments, thumbsContainer, thumbViews);
                 container.Tag = h;
                 return h;
             }
 
             private sealed class Holder : Java.Lang.Object
             {
-                public Holder(LinearLayout container, ImageView avatar, TextView meta, TextView body, ImageView thumb)
+                public Holder(
+                    LinearLayout container,
+                    ImageView avatar,
+                    TextView meta,
+                    TextView body,
+                    TextView attachments,
+                    LinearLayout thumbsContainer,
+                    ImageView[] thumbViews)
                 {
                     Container = container;
                     Avatar = avatar;
                     Meta = meta;
                     Body = body;
-                    Thumb = thumb;
+                    Attachments = attachments;
+                    ThumbsContainer = thumbsContainer;
+                    ThumbViews = thumbViews;
                 }
 
                 public LinearLayout Container { get; }
                 public ImageView Avatar { get; }
                 public TextView Meta { get; }
                 public TextView Body { get; }
-                public ImageView Thumb { get; }
+                public TextView Attachments { get; }
+                public LinearLayout ThumbsContainer { get; }
+                public ImageView[] ThumbViews { get; }
                 public string? PendingImageToken { get; set; }
             }
         }
