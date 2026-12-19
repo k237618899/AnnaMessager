@@ -59,12 +59,31 @@ namespace Anna.Android
             _vm.TeamsConversations.CollectionChanged += OnCollectionChanged;
             _vm.Contacts.Entries.CollectionChanged += OnCollectionChanged;
             _vm.Groups.Groups.CollectionChanged += OnCollectionChanged;
+            AndroidAppServices.Current.SessionStore.ConversationsChanged += OnStoreConversationsChanged;
 
             BuildLayout();
             await _vm.Settings.LoadAsync();
             SyncSettingsUi();
             SwitchTab(0);
             await _vm.EnsureConnectedOnStartupAsync();
+        }
+
+        protected override void OnResume()
+        {
+            base.OnResume();
+            _chatAdapter?.NotifyDataSetChanged();
+            _teamsAdapter?.NotifyDataSetChanged();
+            UpdateNoRecentsHintVisibility();
+        }
+
+        private void OnStoreConversationsChanged(object? sender, EventArgs e)
+        {
+            RunOnUiThread(() =>
+            {
+                _chatAdapter?.NotifyDataSetChanged();
+                _teamsAdapter?.NotifyDataSetChanged();
+                UpdateNoRecentsHintVisibility();
+            });
         }
 
         private void BuildLayout()
@@ -589,6 +608,7 @@ namespace Anna.Android
             _vm.TeamsConversations.CollectionChanged -= OnCollectionChanged;
             _vm.Contacts.Entries.CollectionChanged -= OnCollectionChanged;
             _vm.Groups.Groups.CollectionChanged -= OnCollectionChanged;
+            AndroidAppServices.Current.SessionStore.ConversationsChanged -= OnStoreConversationsChanged;
             _vm.Dispose();
             base.OnDestroy();
         }

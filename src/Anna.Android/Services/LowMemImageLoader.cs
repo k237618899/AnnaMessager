@@ -1,6 +1,11 @@
 using System;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Android.App;
 using Android.Graphics;
 using Android.Util;
 using Android.Widget;
@@ -9,14 +14,17 @@ using Anna.Core.Abstractions;
 namespace Anna.Android.Services
 {
     /// <summary>
-    /// Low-memory image loader for weak Android 8 devices: 4MB LruCache, RGB_565 bitmaps, and aggressive InSampleSize downsampling.
+    /// Low-memory image loader for weak Android 8 devices: 4MB RAM LruCache, 32MB disk LRU cache, RGB_565 bitmaps, and InSampleSize downsampling.
     /// </summary>
     public sealed class LowMemImageLoader
     {
+        private const long MaxDiskCacheBytes = 32L * 1024L * 1024L;
         private readonly IHttpTransport _http;
         private readonly IUiDispatcher _dispatcher;
         private readonly BitmapLruCache _cache;
-        private readonly SemaphoreSlim _downloadSlots = new SemaphoreSlim(2, 2);
+        private readonly string? _diskCacheDir;
+        private readonly SemaphoreSlim _downloadSlots = new SemaphoreSlim(4, 4);
+        private int _evictRunning;
 
         public LowMemImageLoader(IHttpTransport http, IUiDispatcher dispatcher)
         {
@@ -24,6 +32,19 @@ namespace Anna.Android.Services
             _dispatcher = dispatcher;
             // Cap bitmap cache at 4 MB to avoid OOM on 512MB/1GB RAM flip phones.
             _cache = new BitmapLruCache(4 * 1024 * 1024);
+            try
+            {
+                var root = Application.Context?.CacheDir?.AbsolutePath;
+                if (!string.IsNullOrEmpty(root))
+                {
+                    _diskCacheDir = System.IO.Path.Combine(root, "img_cache");
+                    Directory.CreateDirectory(_diskCacheDir);
+                }
+            }
+            catch
+            {
+                _diskCacheDir = null;
+            }
         }
 
         public void LoadInto(ImageView target, string? url, int maxWidthPx = 320, Action? onFailed = null, Action? onSuccess = null)
@@ -111,6 +132,27 @@ namespace Anna.Android.Services
 
         private async Task FetchAndBindAsync(ImageView target, string url, int maxWidthPx, Action? onFailed, Action? onSuccess)
         {
+            // Fast path: check disk cache before acquiring network slot.
+            var cachedBytes = TryReadDiskCache(url);
+            if (cachedBytes != null && cachedBytes.Length > 0)
+            {
+                var diskBmp = DecodeSampledBitmap(cachedBytes, maxWidthPx);
+                if (diskBmp != null)
+                {
+                    _cache.Put(url, diskBmp);
+                    _dispatcher.Post(() =>
+                    {
+                        if (string.Equals(target.Tag?.ToString(), url, StringComparison.Ordinal))
+                        {
+                            target.SetImageBitmap(diskBmp);
+                            target.Visibility = global::Android.Views.ViewStates.Visible;
+                            onSuccess?.Invoke();
+                        }
+                    });
+                    return;
+                }
+            }
+
             await _downloadSlots.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -134,6 +176,7 @@ namespace Anna.Android.Services
                     return;
                 }
 
+                TryWriteDiskCache(url, bytes);
                 _cache.Put(url, bmp);
                 _dispatcher.Post(() =>
                 {
@@ -153,6 +196,69 @@ namespace Anna.Android.Services
             finally
             {
                 _downloadSlots.Release();
+            }
+        }
+
+        private string? GetDiskCachePath(string url)
+        {
+            if (string.IsNullOrEmpty(_diskCacheDir)) return null;
+            using var sha = SHA256.Create();
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(url));
+            var sb = new StringBuilder(hash.Length * 2);
+            for (var i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+            return System.IO.Path.Combine(_diskCacheDir, sb.ToString() + ".img");
+        }
+
+        private byte[]? TryReadDiskCache(string url)
+        {
+            try
+            {
+                var path = GetDiskCachePath(url);
+                if (path == null || !File.Exists(path)) return null;
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+                return File.ReadAllBytes(path);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void TryWriteDiskCache(string url, byte[] bytes)
+        {
+            try
+            {
+                var path = GetDiskCachePath(url);
+                if (path == null) return;
+                File.WriteAllBytes(path, bytes);
+                if (Interlocked.CompareExchange(ref _evictRunning, 1, 0) == 0)
+                {
+                    _ = Task.Run(() =>
+                    {
+                        try
+                        {
+                            var files = new DirectoryInfo(_diskCacheDir!)
+                                .GetFiles("*.img")
+                                .OrderBy(f => f.LastWriteTimeUtc)
+                                .ToList();
+                            long total = files.Sum(f => f.Length);
+                            foreach (var f in files)
+                            {
+                                if (total <= MaxDiskCacheBytes) break;
+                                total -= f.Length;
+                                try { f.Delete(); } catch { }
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            Interlocked.Exchange(ref _evictRunning, 0);
+                        }
+                    });
+                }
+            }
+            catch
+            {
             }
         }
 

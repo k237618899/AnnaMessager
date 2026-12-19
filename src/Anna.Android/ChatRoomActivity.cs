@@ -42,6 +42,7 @@ namespace Anna.Android
         private bool _isPrepending;
         private int _savedFirstPos;
         private int _savedTopOffset;
+        private int _lastPrependedCount;
 
         protected override async void OnCreate(Bundle? savedInstanceState)
         {
@@ -111,13 +112,13 @@ namespace Anna.Android
                 if (!_olderBtn.Enabled) return;
                 _olderBtn.Enabled = false;
                 _olderBtn.Text = "...";
-                var beforeCount = _vm.Messages.Count;
+                _lastPrependedCount = 0;
                 try
                 {
                     await _vm.LoadOlderHistoryAsync();
                     _messageList.Post(() =>
                     {
-                        var added = _vm.Messages.Count - beforeCount;
+                        var added = _lastPrependedCount;
                         if (added <= 0)
                         {
                             Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
@@ -314,7 +315,11 @@ namespace Anna.Android
         private void OnMessageItemClick(object? sender, AdapterView.ItemClickEventArgs e)
         {
             if (e.Position < 0 || e.Position >= _vm.Messages.Count) return;
-            var msg = _vm.Messages[e.Position];
+            ShowMessageActionsDialog(_vm.Messages[e.Position]);
+        }
+
+        private void ShowMessageActionsDialog(UnifiedMessage msg)
+        {
             var firstImg = msg.Segments.OfType<ImageSegment>().FirstOrDefault();
             var replySeg = msg.Segments.OfType<ReplySegment>().FirstOrDefault();
             var forwardSeg = msg.Segments.OfType<ForwardSegment>().FirstOrDefault();
@@ -350,15 +355,7 @@ namespace Anna.Android
                     }
                     else if (chosen == "View Forwarded" && forwardSeg != null)
                     {
-                        var items = await _vm.GetForwardDetailsAsync(forwardSeg.ForwardId);
-                        var lines = items.Count == 0
-                            ? "No forwarded messages found."
-                            : string.Join("\n\n", items.Select(m => $"{m.SenderName} ({m.Timestamp.LocalDateTime:HH:mm}):\n{m.GetPreviewText()}"));
-                        new AlertDialog.Builder(this)!
-                            .SetTitle(string.IsNullOrEmpty(forwardSeg.Title) ? "Forwarded Messages" : forwardSeg.Title)!
-                            .SetMessage(lines)!
-                            .SetPositiveButton("Close", (_, __) => { })!
-                            .Show();
+                        await ShowForwardDialogAsync(forwardSeg);
                     }
                     else if (chosen == "Play Audio" && audioSeg != null)
                     {
@@ -486,11 +483,55 @@ namespace Anna.Android
         private void OnHistoryPrepended(object? sender, int addedCount)
         {
             _isPrepending = false;
+            _lastPrependedCount = addedCount;
             _adapter.NotifyDataSetChanged();
             if (addedCount > 0 && _vm.Messages.Count > addedCount)
             {
                 _messageList.SetSelectionFromTop(_savedFirstPos + addedCount, _savedTopOffset);
             }
+        }
+
+        private async System.Threading.Tasks.Task ShowForwardDialogAsync(ForwardSegment forwardSeg)
+        {
+            IList<UnifiedMessage> items = forwardSeg.InlineMessages != null && forwardSeg.InlineMessages.Count > 0
+                ? forwardSeg.InlineMessages
+                : await _vm.GetForwardDetailsAsync(forwardSeg.ForwardId);
+
+            if (items == null || items.Count == 0)
+            {
+                new AlertDialog.Builder(this)!
+                    .SetTitle(string.IsNullOrEmpty(forwardSeg.Title) ? "Forwarded Messages" : forwardSeg.Title)!
+                    .SetMessage("No forwarded messages found.")!
+                    .SetPositiveButton("Close", (_, __) => { })!
+                    .Show();
+                return;
+            }
+
+            var listView = new ListView(this)
+            {
+                Focusable = true,
+                DividerHeight = 1
+            };
+            listView.SetDrawSelectorOnTop(true);
+            listView.SetSelector(Resource.Drawable.dpad_list_selector);
+            listView.Adapter = new MessageAdapter(this, _vm, items, _lowBandwidth);
+
+            var dialog = new AlertDialog.Builder(this)!
+                .SetTitle(string.IsNullOrEmpty(forwardSeg.Title) ? $"Forwarded ({items.Count})" : forwardSeg.Title)!
+                .SetView(listView)!
+                .SetPositiveButton("Close", (_, __) => { })!
+                .Create()!;
+
+            listView.ItemClick += (_, args) =>
+            {
+                if (args.Position >= 0 && args.Position < items.Count)
+                {
+                    var inner = items[args.Position];
+                    ShowMessageActionsDialog(inner);
+                }
+            };
+
+            dialog.Show();
         }
 
         private void OnScrollToBottomRequested(object? sender, EventArgs e)

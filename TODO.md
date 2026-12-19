@@ -31,8 +31,8 @@
 - [ ] **背景即時推送進階版（模式 C）**：研究將底層 WebSocket 改寫至 UWP `StreamSocket` + `ControlChannelTrigger`，嘗試在不依賴商店 WNS 的前提下於 WP10M 實現低耗電即時推送。
 - [ ] **Android 翻蓋機增強**：
   - [x] 聊天室內新增快速發送「QQ 系統表情」與「收藏表情」選單（適配純實體方向鍵）。
-  - [ ] 表情面板載入加速：為 336 組 QQ 系統表情與收藏表情加入本機磁碟 LRU 快取（或內嵌精簡圖包），消除每次打開表情選單的網路延遲。
-  - [ ] 轉發訊息支援嵌套與多媒體瀏覽：將 `ChatRoomActivity` 純文字 `AlertDialog` 改為複用 `MessageAdapter` 的可互動 `ListView` 彈窗，支援點擊圖片/語音/影片及遞迴打開多層 `Forward`。
+  - [x] 表情面板載入加速：為 336 組 QQ 系統表情與收藏表情加入本機磁碟 LRU 快取（32MB 上限＋併發提升至 4），消除每次打開表情選單的網路延遲。
+  - [x] 轉發訊息支援嵌套與多媒體瀏覽：將 `ChatRoomActivity` 純文字 `AlertDialog` 改為複用 `MessageAdapter` 的可互動 `ListView` 彈窗，支援點擊圖片/語音/影片及遞迴打開多層 `Forward`。
   - [ ] 聊天室內新增「語音錄製」選單（適配純實體方向鍵）。
   - [ ] 將 `MessageAdapter` 滾動預載與本地圖檔快取進一步壓縮以適配 512MB~1GB 舊款按鍵機。
 - [ ] **AnnaHub 多 IM 聚合閘道計畫**（詳見 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）：
