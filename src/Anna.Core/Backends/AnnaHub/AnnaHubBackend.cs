@@ -44,7 +44,7 @@ namespace Anna.Core.Backends.AnnaHub
             SupportsMarkAsRead = true,
             SupportsRecallMessage = true,
             SupportsSelfSentSync = true,
-            SupportsForwardedMessages = false,
+            SupportsForwardedMessages = true,
             SupportsFileResolution = true,
             SupportsCustomStickers = true
         };
@@ -134,6 +134,14 @@ namespace Anna.Core.Backends.AnnaHub
                 if (origin == null)
                 {
                     return relativeOrAbsolutePath;
+                }
+
+                // Only map AnnaHub server media routes (/media/...) onto the Hub origin;
+                // never turn bare QQ/platform filenames (e.g., ABC.jpg) into HTTP 404 URLs.
+                if (!relativeOrAbsolutePath.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) &&
+                    !relativeOrAbsolutePath.StartsWith("media/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return string.Empty;
                 }
 
                 targetUri = new Uri(origin, relativeOrAbsolutePath.StartsWith("/", StringComparison.Ordinal)
@@ -353,9 +361,24 @@ namespace Anna.Core.Backends.AnnaHub
             return page;
         }
 
-        public Task<UnifiedMessage> GetMessageAsync(ConversationKey conversation, string messageId, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<UnifiedMessage> GetMessageAsync(ConversationKey conversation, string messageId, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return Task.FromResult<UnifiedMessage>(null);
+            if (string.IsNullOrEmpty(messageId)) return null;
+            try
+            {
+                var parameters = new JObject
+                {
+                    ["chat_id"] = conversation.PeerId ?? string.Empty,
+                    ["message_id"] = messageId
+                };
+                var resp = await InvokeAsync("message.get", null, parameters, cancellationToken).ConfigureAwait(false);
+                var dto = resp.Data?.ToObject<HubMessageDto>();
+                return dto != null ? MapMessage(dto, conversation) : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public async Task<SendMessageResult> SendMessageAsync(
@@ -434,9 +457,42 @@ namespace Anna.Core.Backends.AnnaHub
             return resp.Ok;
         }
 
-        public Task<string> ResolveMediaUrlAsync(string resourceId, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<string> ResolveMediaUrlAsync(string resourceId, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return Task.FromResult(ResolveMediaUri(resourceId, false));
+            if (string.IsNullOrWhiteSpace(resourceId)) return string.Empty;
+            if (resourceId.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                resourceId.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return resourceId;
+            }
+            if (resourceId.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) ||
+                resourceId.StartsWith("media/", StringComparison.OrdinalIgnoreCase))
+            {
+                return ResolveMediaUri(resourceId, false);
+            }
+
+            try
+            {
+                var platform = HubPlatforms.Qq;
+                var active = ActivePlatforms;
+                if (active != null && active.Count > 0 && !string.IsNullOrEmpty(active[0].Platform))
+                {
+                    platform = active[0].Platform;
+                }
+
+                var parameters = new JObject { ["resource_id"] = resourceId };
+                var resp = await InvokeAsync("media.resolve", platform, parameters, cancellationToken).ConfigureAwait(false);
+                var url = resp.Data?["url"]?.ToString();
+                if (!string.IsNullOrEmpty(url))
+                {
+                    return url;
+                }
+            }
+            catch
+            {
+            }
+
+            return string.Empty;
         }
 
         public async Task<IList<string>> GetCustomStickersAsync(int count = 48, CancellationToken cancellationToken = default(CancellationToken))
@@ -465,15 +521,64 @@ namespace Anna.Core.Backends.AnnaHub
             return result;
         }
 
-        public Task<IList<UnifiedMessage>> GetForwardMessagesAsync(string forwardId, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<IList<UnifiedMessage>> GetForwardMessagesAsync(string forwardId, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return Task.FromResult<IList<UnifiedMessage>>(new List<UnifiedMessage>());
+            var result = new List<UnifiedMessage>();
+            if (string.IsNullOrEmpty(forwardId)) return result;
+
+            try
+            {
+                var parameters = new JObject { ["forward_id"] = forwardId };
+                var resp = await InvokeAsync("forward.get", HubPlatforms.Qq, parameters, cancellationToken).ConfigureAwait(false);
+                var dtos = resp.Data?.ToObject<List<HubMessageDto>>();
+                if (dtos != null)
+                {
+                    foreach (var dto in dtos)
+                    {
+                        if (dto == null) continue;
+                        result.Add(MapMessage(dto, new ConversationKey(ConversationType.Private, string.Empty)));
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return result;
         }
 
-        public Task<string> ResolveFileUrlAsync(ConversationKey conversation, FileSegment file, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<string> ResolveFileUrlAsync(ConversationKey conversation, FileSegment file, CancellationToken cancellationToken = default(CancellationToken))
         {
-            var path = !string.IsNullOrEmpty(file?.Url) ? file.Url : file?.FileId;
-            return Task.FromResult(ResolveMediaUri(path, false));
+            if (file == null) return string.Empty;
+            if (!string.IsNullOrEmpty(file.Url) &&
+                (file.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                 file.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            {
+                return file.Url;
+            }
+
+            var fileId = !string.IsNullOrEmpty(file.FileId) ? file.FileId : file.FileName;
+            if (string.IsNullOrEmpty(fileId)) return string.Empty;
+
+            try
+            {
+                var parameters = new JObject
+                {
+                    ["chat_id"] = conversation.PeerId ?? string.Empty,
+                    ["file_id"] = fileId
+                };
+                var resp = await InvokeAsync("file.resolve", null, parameters, cancellationToken).ConfigureAwait(false);
+                var url = resp.Data?["url"]?.ToString();
+                if (!string.IsNullOrEmpty(url))
+                {
+                    return url;
+                }
+            }
+            catch
+            {
+            }
+
+            return string.Empty;
         }
 
         public Task<SendMessageResult> UploadFileAsync(ConversationKey conversation, string fileName, string base64Data, CancellationToken cancellationToken = default(CancellationToken))
