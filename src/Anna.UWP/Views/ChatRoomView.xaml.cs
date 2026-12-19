@@ -141,7 +141,10 @@ namespace Anna.UWP.Views
 
             var prefs = await UwpAppServices.Current.Storage.GetPreferencesAsync();
             _lowBandwidth = prefs != null && prefs.LowBandwidthMode;
-            _mediaProxyBaseUrl = prefs?.MediaTranscodeProxyUrl;
+            var store = UwpAppServices.Current?.SessionStore;
+            _mediaProxyBaseUrl = (store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl))
+                ? store.EffectiveMediaProxyUrl
+                : prefs?.MediaTranscodeProxyUrl;
             InputBox.EnterToSend = prefs == null || prefs.EnterToSend;
 
             if (UwpAppServices.Current?.SessionStore != null)
@@ -1642,7 +1645,10 @@ namespace Anna.UWP.Views
             var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
                 _lowBandwidth = prefs.LowBandwidthMode;
-                _mediaProxyBaseUrl = prefs.MediaTranscodeProxyUrl;
+                var store = UwpAppServices.Current?.SessionStore;
+                _mediaProxyBaseUrl = (store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl))
+                    ? store.EffectiveMediaProxyUrl
+                    : prefs.MediaTranscodeProxyUrl;
                 InputBox.EnterToSend = prefs.EnterToSend;
             });
         }

@@ -677,28 +677,37 @@
                         FontSize="11"
                         Foreground="#666677"
                         TextWrapping="Wrap" />
-                    <TextBox
-                        Margin="0,12,0,0"
-                        Header="FFmpeg 媒體轉碼代理 (可選)"
-                        PlaceholderText="http://伺服器IP:11495"
-                        Text="{Binding Settings.MediaTranscodeProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <ToggleSwitch Margin="0,12,0,0" Header="同時啟用 Microsoft Teams 橋接" IsOn="{Binding Settings.EnableTeamsBridge, Mode=TwoWay}" />
-                    <TextBox
-                        Margin="0,6,0,0"
-                        Header="Teams Bridge 位址 (OneBot11 WS)"
-                        PlaceholderText="ws://伺服器IP:11491"
-                        Text="{Binding Settings.TeamsBridgeUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBox
-                        Margin="0,6,0,0"
-                        Header="Teams Bridge Token (可選)"
-                        PlaceholderText="BRIDGE_TOKEN"
-                        Text="{Binding Settings.TeamsBridgeToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel Visibility="{Binding IsHubMode, Converter={StaticResource InverseBoolToVis}}">
+                        <TextBox
+                            Margin="0,12,0,0"
+                            Header="FFmpeg 媒體轉碼代理 (可選)"
+                            PlaceholderText="http://伺服器IP:11495"
+                            Text="{Binding Settings.MediaTranscodeProxyUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <ToggleSwitch Margin="0,12,0,0" Header="同時啟用 Microsoft Teams 橋接" IsOn="{Binding Settings.EnableTeamsBridge, Mode=TwoWay}" />
+                        <TextBox
+                            Margin="0,6,0,0"
+                            Header="Teams Bridge 位址 (OneBot11 WS)"
+                            PlaceholderText="ws://伺服器IP:11491"
+                            Text="{Binding Settings.TeamsBridgeUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox
+                            Margin="0,6,0,0"
+                            Header="Teams Bridge Token (可選)"
+                            PlaceholderText="BRIDGE_TOKEN"
+                            Text="{Binding Settings.TeamsBridgeToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock
+                            Margin="0,6,0,0"
+                            FontSize="12"
+                            Foreground="#555566"
+                            Text="{Binding TeamsStatusText}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
                     <TextBlock
-                        Margin="0,6,0,0"
+                        Margin="0,12,0,0"
                         FontSize="12"
-                        Foreground="#555566"
-                        Text="{Binding TeamsStatusText}"
-                        TextWrapping="Wrap" />
+                        Foreground="#5A4289"
+                        Text="已連線至 AnnaHub：遠端媒體轉碼與多平台橋接由後端統一託管，無需額外設定。"
+                        TextWrapping="Wrap"
+                        Visibility="{Binding IsHubMode, Converter={StaticResource BoolToVis}}" />
                     <Button
                         Margin="0,12,0,0"
                         HorizontalAlignment="Stretch"

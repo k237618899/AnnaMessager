@@ -40,6 +40,7 @@ namespace Anna.Android
         private CheckBox _teamsEnableCb = null!;
         private EditText _teamsUrlEdit = null!;
         private EditText _teamsTokenEdit = null!;
+        private LinearLayout _teamsSettingsSection = null!;
 
         private ConversationAdapter _chatAdapter = null!;
         private ConversationAdapter _teamsAdapter = null!;
@@ -268,12 +269,18 @@ namespace Anna.Android
             settingsInner.AddView(_enterSendCb);
             settingsInner.AddView(_notifyCb);
             settingsInner.AddView(_muteGroupsCb);
-            settingsInner.AddView(_teamsEnableCb);
+
+            _teamsSettingsSection = new LinearLayout(this)
+            {
+                Orientation = Orientation.Vertical,
+                Visibility = _vm.IsHubMode ? ViewStates.Gone : ViewStates.Visible
+            };
+            _teamsSettingsSection.AddView(_teamsEnableCb);
 
             var teamsUrlLbl = new TextView(this) { Text = "Teams Bridge WS URL" };
             teamsUrlLbl.SetTextSize(ComplexUnitType.Dip, 12f);
             teamsUrlLbl.SetPadding(0, Dp(6), 0, Dp(2));
-            settingsInner.AddView(teamsUrlLbl);
+            _teamsSettingsSection.AddView(teamsUrlLbl);
 
             _teamsUrlEdit = new EditText(this)
             {
@@ -286,12 +293,12 @@ namespace Anna.Android
             _teamsUrlEdit.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             _teamsUrlEdit.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
             _teamsUrlEdit.TextChanged += (_, __) => { if (!_syncingPrefs) _vm.Settings.TeamsBridgeUrl = _teamsUrlEdit.Text ?? string.Empty; };
-            settingsInner.AddView(_teamsUrlEdit);
+            _teamsSettingsSection.AddView(_teamsUrlEdit);
 
             var teamsTokLbl = new TextView(this) { Text = "Teams Bridge Token" };
             teamsTokLbl.SetTextSize(ComplexUnitType.Dip, 12f);
             teamsTokLbl.SetPadding(0, Dp(6), 0, Dp(2));
-            settingsInner.AddView(teamsTokLbl);
+            _teamsSettingsSection.AddView(teamsTokLbl);
 
             _teamsTokenEdit = new EditText(this)
             {
@@ -304,7 +311,8 @@ namespace Anna.Android
             _teamsTokenEdit.SetBackgroundResource(Resource.Drawable.dpad_focus_bg);
             _teamsTokenEdit.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
             _teamsTokenEdit.TextChanged += (_, __) => { if (!_syncingPrefs) _vm.Settings.TeamsBridgeToken = _teamsTokenEdit.Text ?? string.Empty; };
-            settingsInner.AddView(_teamsTokenEdit);
+            _teamsSettingsSection.AddView(_teamsTokenEdit);
+            settingsInner.AddView(_teamsSettingsSection);
 
             var saveBtn = new Button(this) { Text = "Save Preferences", Focusable = true };
             saveBtn.SetTextSize(ComplexUnitType.Dip, 14f);
@@ -545,6 +553,10 @@ namespace Anna.Android
                 {
                     _platformFilterBar.Visibility = _vm.IsHubMode ? ViewStates.Visible : ViewStates.Gone;
                     UpdatePlatformFilterBar();
+                }
+                if (_teamsSettingsSection != null)
+                {
+                    _teamsSettingsSection.Visibility = _vm.IsHubMode ? ViewStates.Gone : ViewStates.Visible;
                 }
                 RefreshSelfAvatar();
             });

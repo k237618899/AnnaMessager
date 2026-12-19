@@ -51,6 +51,9 @@ namespace Anna.Core.Backends.AnnaHub
 
         public ConnectionState ConnectionState => _runner.State;
         public SelfProfile CurrentUser { get; private set; }
+        public string MediaProxyBaseUrl => _resolvedHttpOrigin != null
+            ? $"{_resolvedHttpOrigin.AbsoluteUri.TrimEnd('/')}/media/proxy"
+            : string.Empty;
 
         public IReadOnlyList<HubPlatformInfo> ActivePlatforms
         {

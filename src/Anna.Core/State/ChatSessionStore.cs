@@ -81,6 +81,7 @@ namespace Anna.Core.State
         public BackendCapabilities Capabilities => _backend?.Capabilities ?? DefaultCapabilities;
 
         public bool IsHubMode => _backend is AnnaHubBackend;
+        public string EffectiveMediaProxyUrl => _backend is AnnaHubBackend hub ? hub.MediaProxyBaseUrl : string.Empty;
         public IReadOnlyList<HubPlatformInfo> ActiveHubPlatforms => (_backend as AnnaHubBackend)?.ActivePlatforms ?? Array.Empty<HubPlatformInfo>();
         public string PlatformQrAlertText { get; private set; } = string.Empty;
         public event EventHandler HubPlatformsChanged;
