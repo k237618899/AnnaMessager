@@ -418,6 +418,15 @@ namespace Anna.Core.Backends.AnnaHub
             var resp = await InvokeAsync("message.send", null, parameters, cancellationToken).ConfigureAwait(false);
             var messageId = resp.Data?["message_id"]?.ToString();
             var ts = resp.Data?["timestamp"]?.Value<long?>();
+            IList<UnifiedSegment> returnedSegments = null;
+            if (resp.Data?["segments"] != null)
+            {
+                var dtoSegs = resp.Data["segments"].ToObject<List<HubSegmentDto>>();
+                if (dtoSegs != null && dtoSegs.Count > 0)
+                {
+                    returnedSegments = AnnaHubSegmentMapper.ToUnifiedSegments(dtoSegs, url => ResolveMediaUri(url, false));
+                }
+            }
 
             return new SendMessageResult
             {
@@ -425,7 +434,8 @@ namespace Anna.Core.Backends.AnnaHub
                 MessageId = !string.IsNullOrEmpty(messageId) ? messageId : clientMsgId,
                 Timestamp = ts.HasValue && ts.Value > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(ts.Value)
-                    : DateTimeOffset.UtcNow
+                    : DateTimeOffset.UtcNow,
+                Segments = returnedSegments
             };
         }
 

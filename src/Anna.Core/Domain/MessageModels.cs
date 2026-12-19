@@ -114,6 +114,7 @@ namespace Anna.Core.Domain
         public long Sequence { get; set; }
         public DateTimeOffset Timestamp { get; set; }
         public string ErrorMessage { get; set; }
+        public IList<UnifiedSegment> Segments { get; set; }
     }
 
     public sealed class MessageRecalledNotice

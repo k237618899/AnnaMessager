@@ -638,15 +638,27 @@ namespace Anna.Core.State
                         {
                             optimistic.Timestamp = result.Timestamp;
                         }
+                        if (IsTeamsKey(key) && result.Segments != null && result.Segments.Count > 0)
+                        {
+                            optimistic.Segments = result.Segments;
+                            optimistic.FallbackText = SegmentPreviewFormatter.BuildPreviewText(result.Segments);
+                        }
                     }
                 }
                 if (duplicateRemoved)
                 {
                     MessageRemoved?.Invoke(this, new MessageRemovedNotice { Conversation = key, MessageId = tempId });
                 }
-                else if (!string.IsNullOrEmpty(result.MessageId) && HasInlineBase64Media(optimistic))
+                else
                 {
-                    await HydrateSentMediaMetadataAsync(backend, key, optimistic, result.MessageId, cancellationToken).ConfigureAwait(false);
+                    if (IsTeamsKey(key) && result.Segments != null && result.Segments.Count > 0)
+                    {
+                        optimistic.NotifyUiRefreshed();
+                    }
+                    if (!string.IsNullOrEmpty(result.MessageId) && HasInlineBase64Media(optimistic))
+                    {
+                        await HydrateSentMediaMetadataAsync(backend, key, optimistic, result.MessageId, cancellationToken).ConfigureAwait(false);
+                    }
                 }
                 await PersistMessagesAsync(key).ConfigureAwait(false);
             }
