@@ -56,6 +56,10 @@ namespace Anna.Core.ViewModels
             _navigation = navigation;
 
             ChatList = new ChatListViewModel(_store, _dispatcher, _navigation);
+            if (!string.IsNullOrWhiteSpace(_store.SelectedHubPlatformFilter))
+            {
+                ChatList.SelectedPlatformFilter = _store.SelectedHubPlatformFilter;
+            }
             Contacts = new ContactsViewModel(_store, _dispatcher, _navigation);
             Groups = new GroupsViewModel(_store, _dispatcher, _navigation);
             Settings = new SettingsViewModel(settings, _dispatcher, _store);
@@ -101,6 +105,7 @@ namespace Anna.Core.ViewModels
         private void SelectPlatformFilter(string platformCode)
         {
             var normalized = string.IsNullOrWhiteSpace(platformCode) ? "all" : platformCode.ToLowerInvariant();
+            _store.SelectedHubPlatformFilter = normalized;
             ChatList.SelectedPlatformFilter = normalized;
             foreach (var chip in PlatformFilters)
             {
@@ -255,7 +260,7 @@ namespace Anna.Core.ViewModels
 
         private void RebuildPlatformFilters()
         {
-            var current = ChatList.SelectedPlatformFilter ?? "all";
+            var current = _store.SelectedHubPlatformFilter ?? ChatList.SelectedPlatformFilter ?? "all";
             var desired = new List<HubPlatformFilterChip>
             {
                 new HubPlatformFilterChip { Code = "all", Label = "All", IsSelected = string.Equals(current, "all", StringComparison.OrdinalIgnoreCase) }
@@ -279,11 +284,16 @@ namespace Anna.Core.ViewModels
                 }
             }
 
-            if (!seen.Contains(current))
+            if (active != null && active.Count > 0 && !seen.Contains(current))
             {
                 current = "all";
                 desired[0].IsSelected = true;
+                _store.SelectedHubPlatformFilter = "all";
                 ChatList.SelectedPlatformFilter = "all";
+            }
+            else
+            {
+                ChatList.SelectedPlatformFilter = current;
             }
 
             PlatformFilters.Clear();

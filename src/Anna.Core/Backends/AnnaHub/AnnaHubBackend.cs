@@ -757,7 +757,8 @@ namespace Anna.Core.Backends.AnnaHub
         private static ConversationType InferConversationType(string chatId)
         {
             if (!string.IsNullOrEmpty(chatId) &&
-                chatId.IndexOf(":group:", StringComparison.OrdinalIgnoreCase) >= 0)
+                (chatId.IndexOf(":group:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 chatId.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase)))
             {
                 return ConversationType.Group;
             }

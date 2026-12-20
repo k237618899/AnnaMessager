@@ -129,6 +129,7 @@ namespace Anna.Core.State
 
         public bool IsTeamsConnected => _teamsBackend != null && _teamsBackend.ConnectionState == ConnectionState.Connected;
         public string TeamsStatusText { get; private set; } = string.Empty;
+        public string SelectedHubPlatformFilter { get; set; } = "all";
 
         public void ApplyPreferences(AppPreferences preferences)
         {
@@ -489,7 +490,7 @@ namespace Anna.Core.State
             if (backend == null) return;
 
             var prevRecent = backend.Capabilities.SupportsRecentContacts;
-            var recents = await backend.GetRecentConversationsAsync(50, cancellationToken).ConfigureAwait(false);
+            var recents = await backend.GetRecentConversationsAsync(IsHubMode ? 200 : 50, cancellationToken).ConfigureAwait(false);
             if (prevRecent != backend.Capabilities.SupportsRecentContacts)
             {
                 CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
