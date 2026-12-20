@@ -8,7 +8,10 @@
 
 ## 核心特色
 
-- **雙協定相容**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event）。
+- **雙模式連線（直連 / AnnaHub 聚合閘道）**：
+  - **直連模式**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event），可選配獨立 `tools/teams-bridge`。
+  - **AnnaHub 模式（`v1.0.18` 里程碑）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams 與 WhatsApp**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us` 識別、平台色塊首字母頭像與自動隱藏多餘的 Teams/轉碼設定。
+  - 連接 AnnaHub 時，媒體轉碼會自動路由至 AnnaHub 內建的 `/media/proxy`（支援伺服器 NVIDIA `h264_nvenc` 硬體加速與 `rkey` 過期自動刷新），且對已位於 AnnaHub `/media/` 的本地圖片自動避免重複套娃代理。
 - **低記憶體 UWP / Windows 10 Mobile 介面（`Anna.UWP`）**：
   - 單視窗響應式雙欄／窄螢幕自動切換、狀態欄主題色一致性、硬體返回鍵層級返回（預覽圖 → 轉發詳情 → 聊天列表）。
   - 圖片氣泡強制 `DecodePixelWidth = 240` 與 80 張 `WeakReference` 圖片快取上限，並支援點擊重試、`get_msg` / `get_image` URL 重新刷新與錯誤診斷彈窗。
@@ -47,7 +50,7 @@ AnnaMessagerNext/
 │   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
 │   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
 ├── tests/
-│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 42 項全數通過)
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 52 項全數通過)
 ├── tools/
 │   ├── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
 │   └── teams-bridge/             # Power Automate + OneDrive Microsoft Teams 橋接服務

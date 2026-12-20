@@ -1,7 +1,14 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
-## 已完成里程碑 (v1.0.17)
+## 已完成里程碑 (v1.0.18)
 
+- [x] **AnnaHub 多 IM 聚合閘道正式接入**：
+  - [x] 單一 WebSocket 同時聚合 **QQ**、**Microsoft Teams** 與 **WhatsApp**（詳見獨立專案 [AnnaHub](https://github.com/k237618899/AnnaHub) 與 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）。
+  - [x] 統一收件箱與動態平台篩選列（`All | QQ | Teams | WhatsApp | LINE`），並將篩選狀態持久化於 `ChatSessionStore`，從聊天室返回不再重置回 `All`。
+  - [x] 修正 WhatsApp `@g.us` 群組識別、提高 Hub 初始最近會話載入上限至 200 筆、修正 Teams 發送 QQ 表情後因格式差異造成重複氣泡的問題。
+  - [x] Hub 模式自動隱藏重複的 Teams Bridge 與獨立轉碼代理設定，並自動將媒體轉碼路由至 AnnaHub `/media/proxy`（支援本機 `/media/` 防套娃代理）。
+- [x] **WP10M 影片轉碼播放與 `rkey` 自動刷新**：移除會導致一般 MP4 卡住的 `RealTimePlayback="True"`、補齊 `MediaOpened`/`CurrentStateChanged` 狀態提示、新增 `RefreshVideoUrlAsync` 並於播放失敗時自動重取 `rkey` 重試。
+- [x] **Android 翻蓋機巢狀轉發與多媒體瀏覽升級**：`MessageAdapter` 支援顯示多張圖片縮圖（最多 6 張）與影音／檔案／嵌套轉發資訊卡片；轉發視窗改走遞迴解析並即時刷新標題，動作選單完整列出所有媒體項目。
 - [x] **核心協定與架構分離**：建立純 `Anna.Core`（`netstandard1.4` + `net10.0`），統一 OneBot v11 WS 與 Milky 抽象介面。
 - [x] **STUN 301/307 壓平埠號與自動降級重連**：支援家用 STUN 動態換埠重定向解析，對重定向至明文埠之 `https://` / `wss://` 自動回退 `ws://`；Teams Bridge 亦完整共用此重連與解析流程。
 - [x] **低記憶體最佳化與目錄保護**：UWP 圖片解碼寬度限制 (`DecodePixelWidth`)、快取容量上限、圖片點擊重試＋除錯彈窗，以及後端異常空清單 (`retcode=1200`) 時保留本地目錄快取。
@@ -36,8 +43,8 @@
   - [ ] 聊天室內新增「語音錄製」選單（適配純實體方向鍵）。
   - [ ] 將 `MessageAdapter` 滾動預載與本地圖檔快取進一步壓縮以適配 512MB~1GB 舊款按鍵機。
 - [ ] **AnnaHub 多 IM 聚合閘道計畫**（詳見 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）：
-  - [ ] Phase 1：新建 `AnnaHub` C# 服務（PostgreSQL 19 + `Npgsql` + Web 後台含 Passkey + 內建 QQ/Teams）與 `AnnaMessagerNext` Scheme A 統一收件箱 UI。
+  - [x] Phase 1：新建 `AnnaHub` C# 服務（PostgreSQL 19 + `Npgsql` + Web 後台含 Passkey + 內建 QQ/Teams）與 `AnnaMessagerNext` Scheme A 統一收件箱 UI。
   - [ ] Phase 2：Rust `Line-rs` Sidecar 適配器。
-  - [ ] Phase 3：Go `whatsmeow` (WhatsApp) Sidecar 適配器。
+  - [x] Phase 3：Go `whatsmeow` (WhatsApp) Sidecar 適配器（含 QR 掃碼、E2EE 媒體轉存、聯絡人去重與 `ON_DEMAND` 歷史補拉）。
 - [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
