@@ -498,6 +498,14 @@ namespace Anna.UWP.Views
             {
                 return rawUrl;
             }
+            if (Uri.TryCreate(_mediaProxyBaseUrl, UriKind.Absolute, out var proxyBaseUri) &&
+                Uri.TryCreate(rawUrl, UriKind.Absolute, out var rawUri) &&
+                string.Equals(rawUri.Host, proxyBaseUri.Host, StringComparison.OrdinalIgnoreCase) &&
+                rawUri.AbsolutePath.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) &&
+                !rawUri.AbsolutePath.StartsWith("/media/proxy/", StringComparison.OrdinalIgnoreCase))
+            {
+                return rawUrl;
+            }
             var sb = new System.Text.StringBuilder();
             sb.Append(_mediaProxyBaseUrl.TrimEnd('/'));
             sb.Append('/');
