@@ -12,6 +12,7 @@ namespace AnnaHub.Contracts
         public const string Teams = "teams";
         public const string WhatsApp = "whatsapp";
         public const string Line = "line";
+        public const string Telegram = "telegram";
     }
 
     public sealed class HubRequest
@@ -262,13 +263,19 @@ namespace AnnaHub.Contracts
         [JsonProperty("has_more")]
         public bool HasMore { get; set; }
 
-        [JsonProperty("complete")]
+        /// <summary>
+        /// Optional history delivery state. Null means the adapter does not report it
+        /// (non-history pages and legacy adapters keep their existing wire shape).
+        /// </summary>
+        [JsonProperty("complete", NullValueHandling = NullValueHandling.Ignore)]
         public bool? Complete { get; set; }
 
-        [JsonProperty("retryable")]
+        /// <summary>True when the caller may retry the same history request later.</summary>
+        [JsonProperty("retryable", NullValueHandling = NullValueHandling.Ignore)]
         public bool? Retryable { get; set; }
 
-        [JsonProperty("error")]
+        /// <summary>Safe, user-presentable reason when remote history was incomplete.</summary>
+        [JsonProperty("error", NullValueHandling = NullValueHandling.Ignore)]
         public string Error { get; set; }
     }
 

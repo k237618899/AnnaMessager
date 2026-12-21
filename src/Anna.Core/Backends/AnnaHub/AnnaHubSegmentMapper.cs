@@ -68,6 +68,7 @@ namespace Anna.Core.Backends.AnnaHub
                         Url = ResolveUrl(dto.Url, resolveMediaUrl),
                         ResourceId = dto.FileId,
                         FileName = dto.FileName,
+                        MimeType = dto.MimeType,
                         Summary = dto.Text
                     };
 
@@ -75,14 +76,18 @@ namespace Anna.Core.Backends.AnnaHub
                     return new AudioSegment
                     {
                         Url = ResolveUrl(dto.Url, resolveMediaUrl),
-                        ResourceId = dto.FileId
+                        ResourceId = dto.FileId,
+                        FileName = dto.FileName,
+                        MimeType = dto.MimeType
                     };
 
                 case "video":
                     return new VideoSegment
                     {
                         Url = ResolveUrl(dto.Url, resolveMediaUrl),
-                        ResourceId = dto.FileId
+                        ResourceId = dto.FileId,
+                        FileName = dto.FileName,
+                        MimeType = dto.MimeType
                     };
 
                 case "file":
@@ -91,7 +96,8 @@ namespace Anna.Core.Backends.AnnaHub
                         FileId = dto.FileId ?? string.Empty,
                         FileName = dto.FileName ?? string.Empty,
                         FileSizeBytes = dto.FileSize ?? 0,
-                        Url = ResolveUrl(dto.Url, resolveMediaUrl)
+                        Url = ResolveUrl(dto.Url, resolveMediaUrl),
+                        MimeType = dto.MimeType
                     };
 
                 case "reply":
@@ -202,6 +208,7 @@ namespace Anna.Core.Backends.AnnaHub
                         Url = image.Url,
                         FileId = image.ResourceId,
                         FileName = image.FileName,
+                        MimeType = image.MimeType,
                         Text = image.Summary
                     };
 
@@ -210,7 +217,9 @@ namespace Anna.Core.Backends.AnnaHub
                     {
                         Type = "audio",
                         Url = audio.Url,
-                        FileId = audio.ResourceId
+                        FileId = audio.ResourceId,
+                        FileName = audio.FileName,
+                        MimeType = audio.MimeType
                     };
 
                 case VideoSegment video:
@@ -218,7 +227,9 @@ namespace Anna.Core.Backends.AnnaHub
                     {
                         Type = "video",
                         Url = video.Url,
-                        FileId = video.ResourceId
+                        FileId = video.ResourceId,
+                        FileName = video.FileName,
+                        MimeType = video.MimeType
                     };
 
                 case FileSegment file:
@@ -227,6 +238,7 @@ namespace Anna.Core.Backends.AnnaHub
                         Type = "file",
                         FileId = file.FileId,
                         FileName = file.FileName,
+                        MimeType = file.MimeType,
                         FileSize = file.FileSizeBytes,
                         Url = file.Url
                     };

@@ -82,11 +82,14 @@ namespace Anna.Core.Tests.Fakes
         {
             public Uri Uri { get; set; } = new Uri("http://localhost");
             public string Body { get; set; } = string.Empty;
+            public byte[]? RawBytes { get; set; }
+            public string? ContentType { get; set; }
             public IDictionary<string, string>? Headers { get; set; }
         }
 
         public List<RecordedRequest> Requests { get; } = new List<RecordedRequest>();
         public ConcurrentDictionary<string, string> ResponsesByAction { get; } = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        public Func<Uri, byte[], string, IDictionary<string, string>?, HttpResponseData>? PostBytesHandler { get; set; }
 
         public Task<HttpResponseData> PostJsonAsync(
             Uri uri,
@@ -108,6 +111,34 @@ namespace Anna.Core.Tests.Fakes
             {
                 StatusCode = 200,
                 Body = "{\"status\":\"ok\",\"retcode\":0,\"data\":{}}"
+            });
+        }
+
+        public Task<HttpResponseData> PostBytesAsync(
+            Uri uri,
+            byte[] body,
+            string contentType,
+            IDictionary<string, string>? headers,
+            CancellationToken cancellationToken)
+        {
+            var copyHeaders = headers != null ? new Dictionary<string, string>(headers, StringComparer.OrdinalIgnoreCase) : null;
+            Requests.Add(new RecordedRequest
+            {
+                Uri = uri,
+                RawBytes = body,
+                ContentType = contentType,
+                Headers = copyHeaders
+            });
+
+            if (PostBytesHandler != null)
+            {
+                return Task.FromResult(PostBytesHandler(uri, body, contentType, copyHeaders));
+            }
+
+            return Task.FromResult(new HttpResponseData
+            {
+                StatusCode = 200,
+                Body = "{\"media_id\":\"m-fake\",\"url\":\"/media/m-fake?token=sig\"}"
             });
         }
 

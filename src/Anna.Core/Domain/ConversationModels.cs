@@ -215,6 +215,7 @@ namespace Anna.Core.Domain
                     case "teams": return "Tms";
                     case "whatsapp": return "WA";
                     case "line": return "Line";
+                    case "telegram": return "TG";
                     default: return string.IsNullOrEmpty(_platformCode) ? string.Empty : _platformCode.ToUpperInvariant();
                 }
             }
@@ -231,6 +232,7 @@ namespace Anna.Core.Domain
                     case "teams": return "#5B5FC7";
                     case "whatsapp": return "#25D366";
                     case "line": return "#06C755";
+                    case "telegram": return "#26A5E4";
                     default: return "#6B7280";
                 }
             }

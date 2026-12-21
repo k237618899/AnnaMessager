@@ -109,6 +109,7 @@ namespace Anna.Core.Tests
             var teams = new ConversationSummary { PlatformCode = "teams" };
             var wa = new ConversationSummary { PlatformCode = "whatsapp" };
             var line = new ConversationSummary { PlatformCode = "line" };
+            var tg = new ConversationSummary { PlatformCode = "telegram" };
 
             Assert.Equal("QQ", qq.PlatformBadgeText);
             Assert.Equal("#765CA8", qq.PlatformBadgeColorHex);
@@ -122,9 +123,67 @@ namespace Anna.Core.Tests
             Assert.Equal("Line", line.PlatformBadgeText);
             Assert.Equal("#06C755", line.PlatformBadgeColorHex);
 
+            Assert.Equal("TG", tg.PlatformBadgeText);
+            Assert.Equal("#26A5E4", tg.PlatformBadgeColorHex);
+
             Assert.True(qq.ShowPlatformBadge);
             qq.IsAllPlatformFilterActive = false;
             Assert.False(qq.ShowPlatformBadge);
+        }
+
+        [Fact]
+        public async Task HubMode_TelegramFilterChip_UsesTelegramLabel()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var id = req["id"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "hub.platforms")
+                {
+                    return new JObject
+                    {
+                        ["id"] = id,
+                        ["ok"] = true,
+                        ["data"] = new JArray
+                        {
+                            new JObject { ["platform"] = "telegram", ["display_name"] = "Telegram", ["connected"] = true }
+                        }
+                    }.ToString();
+                }
+
+                if (action == "chat.list")
+                {
+                    return new JObject
+                    {
+                        ["id"] = id,
+                        ["ok"] = true,
+                        ["data"] = new JObject { ["items"] = new JArray() }
+                    }.ToString();
+                }
+
+                if (action == "contact.list" || action == "group.list")
+                {
+                    return new JObject { ["id"] = id, ["ok"] = true, ["data"] = new JArray() }.ToString();
+                }
+
+                return new JObject { ["id"] = id, ["ok"] = true, ["data"] = new JObject() }.ToString();
+            };
+
+            var factory = new ChatBackendFactory(wsFactory);
+            var settings = new InMemorySettingsStore();
+            using (var store = new ChatSessionStore(factory, settings: settings))
+            {
+                await store.ConnectAndSyncAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                var mainVm = new MainViewModel(store, settings);
+                Assert.Contains(mainVm.PlatformFilters, c => c.Code == "telegram" && c.Label == "Telegram");
+            }
         }
     }
 }

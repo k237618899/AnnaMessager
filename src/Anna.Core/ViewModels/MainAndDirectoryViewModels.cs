@@ -312,6 +312,7 @@ namespace Anna.Core.ViewModels
                 case "teams": return "Teams";
                 case "whatsapp": return "WhatsApp";
                 case "line": return "LINE";
+                case "telegram": return "Telegram";
                 default: return code;
             }
         }

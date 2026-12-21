@@ -69,6 +69,7 @@ namespace Anna.Core.Domain
         public string Url { get; set; }
         public string ResourceId { get; set; }
         public string FileName { get; set; }
+        public string MimeType { get; set; }
         public string Summary { get; set; }
         public int Width { get; set; }
         public int Height { get; set; }
@@ -107,6 +108,8 @@ namespace Anna.Core.Domain
         public override SegmentType Type => SegmentType.Audio;
         public string Url { get; set; }
         public string ResourceId { get; set; }
+        public string FileName { get; set; }
+        public string MimeType { get; set; }
         public int DurationSeconds { get; set; }
         public string Base64Data { get; set; }
         public override string ToPreviewText() => DurationSeconds > 0 ? $"[Audio {DurationSeconds}s]" : "[Audio]";
@@ -117,6 +120,8 @@ namespace Anna.Core.Domain
         public override SegmentType Type => SegmentType.Video;
         public string Url { get; set; }
         public string ResourceId { get; set; }
+        public string FileName { get; set; }
+        public string MimeType { get; set; }
         public int DurationSeconds { get; set; }
         public override string ToPreviewText() => "[Video]";
     }
@@ -128,6 +133,7 @@ namespace Anna.Core.Domain
         public string FileName { get; set; } = string.Empty;
         public long FileSizeBytes { get; set; }
         public string Url { get; set; }
+        public string MimeType { get; set; }
         public override string ToPreviewText() => !string.IsNullOrEmpty(FileName) ? $"[File: {FileName}]" : "[File]";
     }
 

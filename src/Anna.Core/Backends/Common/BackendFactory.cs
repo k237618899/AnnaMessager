@@ -27,7 +27,7 @@ namespace Anna.Core.Backends.Common
                 case BackendProtocol.Milky:
                     return new MilkyBackend(_wsFactory, _httpTransport);
                 case BackendProtocol.AnnaHub:
-                    return new AnnaHubBackend(_wsFactory);
+                    return new AnnaHubBackend(_wsFactory, _httpTransport);
                 default:
                     throw new NotSupportedException($"Unsupported protocol: {protocol}");
             }

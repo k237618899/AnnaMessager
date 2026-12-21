@@ -26,6 +26,13 @@ namespace Anna.Core.Abstractions
             IDictionary<string, string> headers,
             CancellationToken cancellationToken);
 
+        Task<HttpResponseData> PostBytesAsync(
+            Uri uri,
+            byte[] body,
+            string contentType,
+            IDictionary<string, string> headers,
+            CancellationToken cancellationToken);
+
         Task<byte[]> GetBytesAsync(
             Uri uri,
             IDictionary<string, string> headers,
@@ -67,6 +74,44 @@ namespace Anna.Core.Abstractions
                     {
                         StatusCode = (int)response.StatusCode,
                         Body = body
+                    };
+                }
+            }
+        }
+
+        public async Task<HttpResponseData> PostBytesAsync(
+            Uri uri,
+            byte[] body,
+            string contentType,
+            IDictionary<string, string> headers,
+            CancellationToken cancellationToken)
+        {
+            using (var request = new HttpRequestMessage(HttpMethod.Post, uri))
+            {
+                ApplyHeaders(request, headers);
+                var content = new ByteArrayContent(body ?? new byte[0]);
+                MediaTypeHeaderValue parsedContentType;
+                if (!string.IsNullOrWhiteSpace(contentType) &&
+                    MediaTypeHeaderValue.TryParse(contentType, out parsedContentType))
+                {
+                    content.Headers.ContentType = parsedContentType;
+                }
+                else
+                {
+                    content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                }
+                request.Content = content;
+
+                using (var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false))
+                {
+                    var respBody = response.Content != null
+                        ? await response.Content.ReadAsStringAsync().ConfigureAwait(false)
+                        : string.Empty;
+
+                    return new HttpResponseData
+                    {
+                        StatusCode = (int)response.StatusCode,
+                        Body = respBody
                     };
                 }
             }

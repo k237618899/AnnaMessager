@@ -26,6 +26,12 @@ namespace Anna.Android
         private const int FaceButtonId = 1004;
         private const int InputBoxId = 1002;
         private const int SendButtonId = 1003;
+        private const int RequestPermRecordAudio = 2001;
+        private const int RequestPermCamera = 2002;
+        private const int RequestPickImage = 2003;
+        private const int RequestCapturePhoto = 2004;
+        private const int MaxVoiceDurationSeconds = 60;
+        private const string StatePendingCameraPath = "pending_camera_path";
 
         private ChatRoomViewModel _vm = null!;
         private TextView _titleView = null!;
@@ -43,11 +49,27 @@ namespace Anna.Android
         private int _savedFirstPos;
         private int _savedTopOffset;
         private int _lastPrependedCount;
+        private string? _pendingCameraFilePath;
+        private global::Android.Media.MediaRecorder? _voiceRecorder;
+        private string? _voiceFilePath;
+        private AlertDialog? _voiceDialog;
+        private Handler? _voiceHandler;
+        private Java.Lang.Runnable? _voiceTickRunnable;
+        private DateTime _voiceStartUtc;
+        private bool _voiceIsRecording;
+        private bool _voiceIsStopped;
+        private int _voiceElapsedSec;
+        private bool _voiceSending;
 
         protected override async void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
             AndroidAppServices.Initialize(this);
+
+            if (savedInstanceState != null)
+            {
+                _pendingCameraFilePath = savedInstanceState.GetString(StatePendingCameraPath);
+            }
 
             var convType = (ConversationType)(Intent?.GetIntExtra("conv_type", 0) ?? 0);
             var peerId = Intent?.GetStringExtra("peer_id") ?? string.Empty;
@@ -196,24 +218,24 @@ namespace Anna.Android
             _faceButton = new Button(this)
             {
                 Id = FaceButtonId,
-                Text = "☺",
+                Text = "+",
                 Focusable = true,
                 NextFocusRightId = InputBoxId,
                 NextFocusUpId = MessageListId
             };
-            _faceButton.SetTextSize(ComplexUnitType.Dip, 14f);
+            _faceButton.SetTextSize(ComplexUnitType.Dip, 15f);
             _faceButton.SetAllCaps(false);
             _faceButton.SetMinWidth(0);
             _faceButton.SetMinimumWidth(0);
             _faceButton.SetMinHeight(0);
             _faceButton.SetMinimumHeight(0);
-            _faceButton.SetPadding(Dp(8), Dp(5), Dp(8), Dp(5));
+            _faceButton.SetPadding(Dp(9), Dp(5), Dp(9), Dp(5));
             _faceButton.SetTextColor(Color.White);
             _faceButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             var faceLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
             faceLp.SetMargins(0, 0, Dp(5), 0);
             _faceButton.LayoutParameters = faceLp;
-            _faceButton.Click += (_, __) => ShowFacePickerDialog();
+            _faceButton.Click += (_, __) => ShowAttachmentMenuDialog();
 
             _inputBox = new EditText(this)
             {
@@ -638,8 +660,24 @@ namespace Anna.Android
             }
         }
 
+        protected override void OnSaveInstanceState(Bundle outState)
+        {
+            base.OnSaveInstanceState(outState);
+            if (!string.IsNullOrEmpty(_pendingCameraFilePath))
+            {
+                outState.PutString(StatePendingCameraPath, _pendingCameraFilePath);
+            }
+        }
+
+        protected override void OnPause()
+        {
+            CancelAndCleanupVoiceRecording();
+            base.OnPause();
+        }
+
         protected override void OnDestroy()
         {
+            CancelAndCleanupVoiceRecording();
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.Messages.CollectionChanged -= OnMessagesChanged;
             _vm.HistoryPrepending -= OnHistoryPrepending;
@@ -650,6 +688,562 @@ namespace Anna.Android
         }
 
         private int Dp(int dp) => (int)(dp * (Resources?.DisplayMetrics?.Density ?? 1f));
+
+        private void ShowAttachmentMenuDialog()
+        {
+            var items = new[]
+            {
+                "表情 / 收藏表情",
+                "錄製語音",
+                "選擇圖片",
+                "拍照發送"
+            };
+            new AlertDialog.Builder(this)!
+                .SetTitle("附加內容")!
+                .SetItems(items, (_, args) =>
+                {
+                    switch (args.Which)
+                    {
+                        case 0:
+                            ShowFacePickerDialog();
+                            break;
+                        case 1:
+                            EnsureRecordAudioAndOpenRecorder();
+                            break;
+                        case 2:
+                            LaunchImagePicker();
+                            break;
+                        case 3:
+                            EnsureCameraAndLaunchCapture();
+                            break;
+                    }
+                })!
+                .Show();
+        }
+
+        private void EnsureRecordAudioAndOpenRecorder()
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(23) &&
+                CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) != Permission.Granted)
+            {
+                RequestPermissions(new[] { global::Android.Manifest.Permission.RecordAudio }, RequestPermRecordAudio);
+                return;
+            }
+            ShowVoiceRecorderDialog();
+        }
+
+        private void EnsureCameraAndLaunchCapture()
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(23) &&
+                CheckSelfPermission(global::Android.Manifest.Permission.Camera) != Permission.Granted)
+            {
+                RequestPermissions(new[] { global::Android.Manifest.Permission.Camera }, RequestPermCamera);
+                return;
+            }
+            LaunchCameraCapture();
+        }
+
+        public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(23))
+            {
+                base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+            }
+            var granted = grantResults != null && grantResults.Length > 0 && grantResults[0] == Permission.Granted;
+
+            if (requestCode == RequestPermRecordAudio)
+            {
+                if (granted)
+                {
+                    ShowVoiceRecorderDialog();
+                }
+                else
+                {
+                    Toast.MakeText(this, "需要麥克風權限才能錄製語音", ToastLength.Short)?.Show();
+                }
+            }
+            else if (requestCode == RequestPermCamera)
+            {
+                if (granted)
+                {
+                    LaunchCameraCapture();
+                }
+                else
+                {
+                    Toast.MakeText(this, "需要相機權限才能拍照發送", ToastLength.Short)?.Show();
+                }
+            }
+        }
+
+        private void LaunchImagePicker()
+        {
+            try
+            {
+                var intent = new Intent(Intent.ActionGetContent);
+                intent.SetType("image/*");
+                intent.AddCategory(Intent.CategoryOpenable);
+                StartActivityForResult(intent, RequestPickImage);
+            }
+            catch (ActivityNotFoundException)
+            {
+                Toast.MakeText(this, "找不到圖片選擇器", ToastLength.Short)?.Show();
+            }
+            catch (Exception ex)
+            {
+                Toast.MakeText(this, $"無法開啟圖片選擇器: {ex.Message}", ToastLength.Short)?.Show();
+            }
+        }
+
+        private void LaunchCameraCapture()
+        {
+            DeleteFileQuietly(_pendingCameraFilePath);
+            _pendingCameraFilePath = null;
+
+            string? photoPath = null;
+            try
+            {
+                var photoFile = CameraFileProvider.CreateTempPhotoFile(this);
+                photoPath = photoFile.AbsolutePath;
+                var photoUri = CameraFileProvider.GetUriForFile(this, photoFile);
+
+                var intent = new Intent(global::Android.Provider.MediaStore.ActionImageCapture);
+                intent.PutExtra(global::Android.Provider.MediaStore.ExtraOutput, photoUri);
+                intent.AddFlags(ActivityFlags.GrantWriteUriPermission | ActivityFlags.GrantReadUriPermission);
+                intent.ClipData = ClipData.NewRawUri("camera_photo", photoUri);
+
+                _pendingCameraFilePath = photoPath;
+                StartActivityForResult(intent, RequestCapturePhoto);
+            }
+            catch (ActivityNotFoundException)
+            {
+                DeleteFileQuietly(photoPath);
+                _pendingCameraFilePath = null;
+                Toast.MakeText(this, "找不到相機應用程式", ToastLength.Short)?.Show();
+            }
+            catch (Exception ex)
+            {
+                DeleteFileQuietly(photoPath);
+                _pendingCameraFilePath = null;
+                Toast.MakeText(this, $"無法啟動相機: {ex.Message}", ToastLength.Short)?.Show();
+            }
+        }
+
+        protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+        {
+            base.OnActivityResult(requestCode, resultCode, data);
+
+            if (requestCode == RequestPickImage)
+            {
+                if (resultCode == Result.Ok && data?.Data != null)
+                {
+                    ProcessAndConfirmImage(data.Data, tempFilePath: null);
+                }
+                return;
+            }
+
+            if (requestCode == RequestCapturePhoto)
+            {
+                var path = _pendingCameraFilePath;
+                _pendingCameraFilePath = null;
+
+                if (resultCode == Result.Ok && !string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+                {
+                    var len = new System.IO.FileInfo(path).Length;
+                    if (len > 0)
+                    {
+                        ProcessAndConfirmImage(uri: null, tempFilePath: path);
+                        return;
+                    }
+                }
+                DeleteFileQuietly(path);
+            }
+        }
+
+        private void ShowVoiceRecorderDialog()
+        {
+            if (_voiceSending)
+            {
+                Toast.MakeText(this, "語音發送中，請稍候", ToastLength.Short)?.Show();
+                return;
+            }
+
+            CancelAndCleanupVoiceRecording();
+
+            var cacheDir = CacheDir;
+            if (cacheDir == null)
+            {
+                Toast.MakeText(this, "無法存取快取目錄", ToastLength.Short)?.Show();
+                return;
+            }
+
+            var filePath = System.IO.Path.Combine(cacheDir.AbsolutePath, $"voice_{Guid.NewGuid():N}.m4a");
+            global::Android.Media.MediaRecorder? recorder = null;
+            try
+            {
+                recorder = OperatingSystem.IsAndroidVersionAtLeast(31)
+                    ? new global::Android.Media.MediaRecorder(this)
+                    : new global::Android.Media.MediaRecorder();
+                recorder.SetAudioSource(global::Android.Media.AudioSource.Mic);
+                recorder.SetOutputFormat(global::Android.Media.OutputFormat.Mpeg4);
+                recorder.SetAudioEncoder(global::Android.Media.AudioEncoder.Aac);
+                recorder.SetAudioSamplingRate(16000);
+                recorder.SetAudioChannels(1);
+                recorder.SetAudioEncodingBitRate(24000);
+                recorder.SetMaxDuration((MaxVoiceDurationSeconds + 1) * 1000);
+                recorder.SetOutputFile(filePath);
+                recorder.Prepare();
+                recorder.Start();
+            }
+            catch (Exception ex)
+            {
+                if (recorder != null)
+                {
+                    try { recorder.Release(); } catch { }
+                    try { recorder.Dispose(); } catch { }
+                }
+                DeleteFileQuietly(filePath);
+                Toast.MakeText(this, $"無法啟動錄音: {ex.Message}", ToastLength.Short)?.Show();
+                return;
+            }
+
+            _voiceRecorder = recorder;
+            _voiceFilePath = filePath;
+            _voiceStartUtc = DateTime.UtcNow;
+            _voiceIsRecording = true;
+            _voiceIsStopped = false;
+            _voiceElapsedSec = 0;
+
+            var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            body.SetGravity(GravityFlags.CenterHorizontal);
+            body.SetPadding(Dp(16), Dp(12), Dp(16), Dp(8));
+
+            var statusTv = new TextView(this)
+            {
+                Text = "錄音中...",
+                Gravity = GravityFlags.Center
+            };
+            statusTv.SetTextSize(ComplexUnitType.Dip, 13.5f);
+            statusTv.SetTextColor(Color.ParseColor("#444455"));
+
+            var timerTv = new TextView(this)
+            {
+                Text = "00:00 / 01:00",
+                Gravity = GravityFlags.Center
+            };
+            timerTv.SetTextSize(ComplexUnitType.Dip, 22f);
+            timerTv.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+            timerTv.SetTextColor(Color.ParseColor("#765CA8"));
+            timerTv.SetPadding(0, Dp(6), 0, Dp(4));
+
+            body.AddView(statusTv);
+            body.AddView(timerTv);
+
+            var confirmedSend = false;
+            var dialog = new AlertDialog.Builder(this)!
+                .SetTitle("錄製語音")!
+                .SetView(body)!
+                .SetCancelable(true)!
+                .SetPositiveButton("停止並發送", (_, __) =>
+                {
+                    confirmedSend = true;
+                    StopVoiceRecorderSafely();
+                    var sendPath = _voiceFilePath;
+                    var elapsed = _voiceElapsedSec > 0
+                        ? _voiceElapsedSec
+                        : (int)(DateTime.UtcNow - _voiceStartUtc).TotalSeconds;
+                    if (elapsed > MaxVoiceDurationSeconds) elapsed = MaxVoiceDurationSeconds;
+                    _voiceFilePath = null;
+                    _voiceDialog = null;
+
+                    if (!string.IsNullOrEmpty(sendPath))
+                    {
+                        _ = SendVoiceFileAsync(sendPath, elapsed);
+                    }
+                })!
+                .SetNegativeButton("取消", (_, __) =>
+                {
+                    CancelAndCleanupVoiceRecording();
+                })!
+                .Create()!;
+
+            dialog.CancelEvent += (_, __) =>
+            {
+                if (!confirmedSend)
+                {
+                    CancelAndCleanupVoiceRecording();
+                }
+            };
+            dialog.DismissEvent += (_, __) =>
+            {
+                StopVoiceTimer();
+                if (!confirmedSend)
+                {
+                    StopVoiceRecorderSafely();
+                    DeleteFileQuietly(_voiceFilePath);
+                    _voiceFilePath = null;
+                }
+                if (ReferenceEquals(_voiceDialog, dialog))
+                {
+                    _voiceDialog = null;
+                }
+            };
+
+            _voiceDialog = dialog;
+            dialog.Show();
+
+            _voiceHandler = new Handler(Looper.MainLooper!);
+            _voiceTickRunnable = new Java.Lang.Runnable(() =>
+            {
+                if (_voiceIsStopped || _voiceDialog == null) return;
+
+                var elapsed = (int)(DateTime.UtcNow - _voiceStartUtc).TotalSeconds;
+                if (elapsed >= MaxVoiceDurationSeconds)
+                {
+                    elapsed = MaxVoiceDurationSeconds;
+                    _voiceElapsedSec = elapsed;
+                    timerTv.Text = "01:00 / 01:00";
+                    statusTv.Text = "已達 01:00 上限，請發送或取消";
+                    StopVoiceRecorderSafely();
+                    return;
+                }
+
+                _voiceElapsedSec = elapsed;
+                timerTv.Text = $"{elapsed / 60:00}:{elapsed % 60:00} / 01:00";
+                _voiceHandler?.PostDelayed(_voiceTickRunnable!, 250);
+            });
+            _voiceHandler.PostDelayed(_voiceTickRunnable, 250);
+        }
+
+        private async System.Threading.Tasks.Task SendVoiceFileAsync(string filePath, int durationSec)
+        {
+            _voiceSending = true;
+            try
+            {
+                var bytes = await System.Threading.Tasks.Task.Run(() =>
+                    System.IO.File.Exists(filePath) ? System.IO.File.ReadAllBytes(filePath) : Array.Empty<byte>());
+
+                if (bytes.Length == 0 || (durationSec < 1 && bytes.Length < 512))
+                {
+                    Toast.MakeText(this, "錄音時間過短，已取消發送", ToastLength.Short)?.Show();
+                    return;
+                }
+
+                var sendDuration = durationSec >= 1 ? durationSec : 1;
+                Toast.MakeText(this, "正在發送語音...", ToastLength.Short)?.Show();
+                await _vm.SendVoiceAsync(Convert.ToBase64String(bytes), sendDuration);
+                RunOnUiThread(() => ScrollToBottom());
+            }
+            catch (Exception ex)
+            {
+                Toast.MakeText(this, $"語音發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+            }
+            finally
+            {
+                DeleteFileQuietly(filePath);
+                _voiceSending = false;
+            }
+        }
+
+        private void StopVoiceTimer()
+        {
+            if (_voiceHandler != null && _voiceTickRunnable != null)
+            {
+                _voiceHandler.RemoveCallbacks(_voiceTickRunnable);
+            }
+            _voiceTickRunnable?.Dispose();
+            _voiceTickRunnable = null;
+            _voiceHandler?.Dispose();
+            _voiceHandler = null;
+        }
+
+        private void StopVoiceRecorderSafely()
+        {
+            StopVoiceTimer();
+            var rec = _voiceRecorder;
+            _voiceRecorder = null;
+            var wasRecording = _voiceIsRecording;
+            _voiceIsRecording = false;
+            _voiceIsStopped = true;
+
+            if (rec == null) return;
+
+            if (wasRecording)
+            {
+                try { rec.Stop(); }
+                catch (Java.Lang.IllegalStateException) { }
+                catch (Java.Lang.RuntimeException) { }
+                catch (Exception) { }
+            }
+            try { rec.Release(); } catch (Exception) { }
+            try { rec.Dispose(); } catch (Exception) { }
+        }
+
+        private void CancelAndCleanupVoiceRecording()
+        {
+            StopVoiceRecorderSafely();
+            var path = _voiceFilePath;
+            _voiceFilePath = null;
+            DeleteFileQuietly(path);
+
+            var dlg = _voiceDialog;
+            _voiceDialog = null;
+            if (dlg != null)
+            {
+                try
+                {
+                    if (dlg.IsShowing) dlg.Dismiss();
+                }
+                catch { }
+            }
+        }
+
+        private void ProcessAndConfirmImage(global::Android.Net.Uri? uri, string? tempFilePath)
+        {
+            var loadingMsg = new TextView(this) { Text = "處理圖片中..." };
+            loadingMsg.SetPadding(Dp(16), Dp(12), Dp(16), Dp(12));
+            loadingMsg.SetTextSize(ComplexUnitType.Dip, 14f);
+            var loadingDialog = new AlertDialog.Builder(this)!
+                .SetView(loadingMsg)!
+                .SetCancelable(false)!
+                .Create()!;
+            loadingDialog.Show();
+
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                byte[]? jpegBytes = null;
+                Bitmap? previewBmp = null;
+                try
+                {
+                    jpegBytes = uri != null
+                        ? ImageSendHelper.CompressImage(this, uri, _lowBandwidth)
+                        : (!string.IsNullOrEmpty(tempFilePath)
+                            ? ImageSendHelper.CompressImage(tempFilePath, _lowBandwidth)
+                            : null);
+                    if (jpegBytes != null && jpegBytes.Length > 0)
+                    {
+                        previewBmp = ImageSendHelper.DecodePreviewBitmap(jpegBytes, 480);
+                    }
+                }
+                catch
+                {
+                    jpegBytes = null;
+                    if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                    previewBmp = null;
+                }
+
+                RunOnUiThread(() =>
+                {
+                    try { if (loadingDialog.IsShowing) loadingDialog.Dismiss(); } catch { }
+
+                    if (IsFinishing || IsDestroyed)
+                    {
+                        if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                        DeleteFileQuietly(tempFilePath);
+                        return;
+                    }
+
+                    if (jpegBytes == null || jpegBytes.Length == 0)
+                    {
+                        if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                        DeleteFileQuietly(tempFilePath);
+                        Toast.MakeText(this, "無法讀取或處理圖片", ToastLength.Short)?.Show();
+                        return;
+                    }
+
+                    ShowImageConfirmDialog(jpegBytes, previewBmp, tempFilePath);
+                });
+            });
+        }
+
+        private void ShowImageConfirmDialog(byte[] jpegBytes, Bitmap? previewBmp, string? tempFilePath)
+        {
+            var container = new LinearLayout(this) { Orientation = Orientation.Vertical };
+            container.SetGravity(GravityFlags.CenterHorizontal);
+            container.SetPadding(Dp(12), Dp(10), Dp(12), Dp(6));
+
+            var previewImg = new ImageView(this)
+            {
+                LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+            };
+            previewImg.SetAdjustViewBounds(true);
+            previewImg.SetMaxHeight(Dp(200));
+            previewImg.SetScaleType(ImageView.ScaleType.FitCenter);
+            if (previewBmp != null && !previewBmp.IsRecycled)
+            {
+                previewImg.SetImageBitmap(previewBmp);
+            }
+            else
+            {
+                previewImg.Visibility = ViewStates.Gone;
+            }
+
+            var sizeTv = new TextView(this)
+            {
+                Text = $"大小: {FormatByteSize(jpegBytes.Length)}",
+                Gravity = GravityFlags.Center
+            };
+            sizeTv.SetTextSize(ComplexUnitType.Dip, 12.5f);
+            sizeTv.SetTextColor(Color.ParseColor("#555566"));
+            sizeTv.SetPadding(0, Dp(6), 0, 0);
+
+            container.AddView(previewImg);
+            container.AddView(sizeTv);
+
+            var dialog = new AlertDialog.Builder(this)!
+                .SetTitle("發送圖片")!
+                .SetView(container)!
+                .SetPositiveButton("發送", async (_, __) =>
+                {
+                    try
+                    {
+                        Toast.MakeText(this, "正在發送圖片...", ToastLength.Short)?.Show();
+                        await _vm.SendImageAsync(Convert.ToBase64String(jpegBytes));
+                        RunOnUiThread(() => ScrollToBottom());
+                    }
+                    catch (Exception ex)
+                    {
+                        Toast.MakeText(this, $"圖片發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+                    }
+                    finally
+                    {
+                        DeleteFileQuietly(tempFilePath);
+                    }
+                })!
+                .SetNegativeButton("取消", (_, __) =>
+                {
+                    DeleteFileQuietly(tempFilePath);
+                })!
+                .Create()!;
+
+            dialog.DismissEvent += (_, __) =>
+            {
+                previewImg.SetImageDrawable(null);
+                if (previewBmp != null && !previewBmp.IsRecycled)
+                {
+                    previewBmp.Recycle();
+                }
+                DeleteFileQuietly(tempFilePath);
+            };
+
+            dialog.Show();
+        }
+
+        private static void DeleteFileQuietly(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            }
+            catch { }
+        }
+
+        private static string FormatByteSize(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F0} KB";
+            return $"{bytes / (1024.0 * 1024.0):F1} MB";
+        }
 
         private void ShowFacePickerDialog()
         {
