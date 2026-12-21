@@ -24,6 +24,7 @@ namespace Anna.Android
         private const int OlderButtonId = 1000;
         private const int MessageListId = 1001;
         private const int FaceButtonId = 1004;
+        private const int AttachButtonId = 1005;
         private const int InputBoxId = 1002;
         private const int SendButtonId = 1003;
         private const int RequestPermRecordAudio = 2001;
@@ -40,6 +41,7 @@ namespace Anna.Android
         private LinearLayout _replyBar = null!;
         private TextView _replyLabel = null!;
         private Button _faceButton = null!;
+        private Button _attachButton = null!;
         private EditText _inputBox = null!;
         private Button _sendButton = null!;
         private MessageAdapter _adapter = null!;
@@ -92,6 +94,13 @@ namespace Anna.Android
             BuildLayout();
             await _vm.OpenAsync(new ConversationKey(convType, peerId), title);
             ScrollToBottom();
+            _inputBox.Post(() =>
+            {
+                if (!IsFinishing && !IsDestroyed)
+                {
+                    _inputBox.RequestFocus();
+                }
+            });
         }
 
         private void BuildLayout()
@@ -145,6 +154,9 @@ namespace Anna.Android
                         if (added > 0)
                         {
                             Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
+                            _messageList.RequestFocus();
+                            var focusPos = Math.Max(0, added - 1);
+                            _messageList.SetSelection(focusPos);
                         }
                         else if (_vm.IsHistoryRetryable)
                         {
@@ -221,24 +233,47 @@ namespace Anna.Android
             _faceButton = new Button(this)
             {
                 Id = FaceButtonId,
-                Text = "+",
+                Text = "☺",
                 Focusable = true,
-                NextFocusRightId = InputBoxId,
+                NextFocusRightId = AttachButtonId,
                 NextFocusUpId = MessageListId
             };
-            _faceButton.SetTextSize(ComplexUnitType.Dip, 15f);
+            _faceButton.SetTextSize(ComplexUnitType.Dip, 14f);
             _faceButton.SetAllCaps(false);
             _faceButton.SetMinWidth(0);
             _faceButton.SetMinimumWidth(0);
             _faceButton.SetMinHeight(0);
             _faceButton.SetMinimumHeight(0);
-            _faceButton.SetPadding(Dp(9), Dp(5), Dp(9), Dp(5));
+            _faceButton.SetPadding(Dp(7), Dp(5), Dp(7), Dp(5));
             _faceButton.SetTextColor(Color.White);
             _faceButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
             var faceLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
-            faceLp.SetMargins(0, 0, Dp(5), 0);
+            faceLp.SetMargins(0, 0, Dp(4), 0);
             _faceButton.LayoutParameters = faceLp;
-            _faceButton.Click += (_, __) => ShowAttachmentMenuDialog();
+            _faceButton.Click += (_, __) => ShowFacePickerDialog();
+
+            _attachButton = new Button(this)
+            {
+                Id = AttachButtonId,
+                Text = "+",
+                Focusable = true,
+                NextFocusLeftId = FaceButtonId,
+                NextFocusRightId = InputBoxId,
+                NextFocusUpId = MessageListId
+            };
+            _attachButton.SetTextSize(ComplexUnitType.Dip, 14.5f);
+            _attachButton.SetAllCaps(false);
+            _attachButton.SetMinWidth(0);
+            _attachButton.SetMinimumWidth(0);
+            _attachButton.SetMinHeight(0);
+            _attachButton.SetMinimumHeight(0);
+            _attachButton.SetPadding(Dp(7), Dp(5), Dp(7), Dp(5));
+            _attachButton.SetTextColor(Color.White);
+            _attachButton.SetBackgroundResource(Resource.Drawable.dpad_button_bg);
+            var attachLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+            attachLp.SetMargins(0, 0, Dp(4), 0);
+            _attachButton.LayoutParameters = attachLp;
+            _attachButton.Click += (_, __) => ShowAttachmentMenuDialog();
 
             _inputBox = new EditText(this)
             {
@@ -247,7 +282,7 @@ namespace Anna.Android
                 Focusable = true,
                 FocusableInTouchMode = true,
                 NextFocusUpId = MessageListId,
-                NextFocusLeftId = FaceButtonId,
+                NextFocusLeftId = AttachButtonId,
                 NextFocusRightId = SendButtonId,
                 ImeOptions = ImeAction.Send,
                 LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
@@ -301,6 +336,7 @@ namespace Anna.Android
             _sendButton.Click += async (_, __) => await SendAndClearAsync();
 
             inputBar.AddView(_faceButton);
+            inputBar.AddView(_attachButton);
             inputBar.AddView(_inputBox);
             inputBar.AddView(_sendButton);
             root.AddView(inputBar);
@@ -698,7 +734,6 @@ namespace Anna.Android
         {
             var items = new[]
             {
-                "表情 / 收藏表情",
                 "錄製語音",
                 "選擇圖片",
                 "拍照發送"
@@ -710,15 +745,12 @@ namespace Anna.Android
                     switch (args.Which)
                     {
                         case 0:
-                            ShowFacePickerDialog();
-                            break;
-                        case 1:
                             EnsureRecordAudioAndOpenRecorder();
                             break;
-                        case 2:
+                        case 1:
                             LaunchImagePicker();
                             break;
-                        case 3:
+                        case 2:
                             EnsureCameraAndLaunchCapture();
                             break;
                     }
@@ -1379,8 +1411,7 @@ namespace Anna.Android
             var topBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
             var qqBtn = new Button(this) { Text = "QQ 表情", Focusable = true, LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) };
             var favBtn = new Button(this) { Text = "收藏表情", Focusable = true, LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) };
-            var moreBtn = new Button(this) { Text = "More", Focusable = true, Visibility = ViewStates.Gone };
-            foreach (var b in new[] { qqBtn, favBtn, moreBtn })
+            foreach (var b in new[] { qqBtn, favBtn })
             {
                 b.SetTextSize(ComplexUnitType.Dip, 12.5f);
                 b.SetAllCaps(false);
@@ -1395,7 +1426,6 @@ namespace Anna.Android
             ((LinearLayout.LayoutParams)favBtn.LayoutParameters!).SetMargins(Dp(4), 0, 0, 0);
             topBar.AddView(qqBtn);
             topBar.AddView(favBtn);
-            topBar.AddView(moreBtn);
             root.AddView(topBar);
 
             var statusTv = new TextView(this) { Visibility = ViewStates.Gone };
@@ -1417,7 +1447,7 @@ namespace Anna.Android
 
             var showingFav = false;
             var qqAdapter = new QqFaceGridAdapter(this, QqFaceCatalog.SystemFaces, _lowBandwidth);
-            var favAdapter = new StickerGridAdapter(this, _vm.CustomStickerUrls, _lowBandwidth);
+            var favAdapter = new StickerGridAdapter(this, _vm.CustomStickerUrls, _lowBandwidth, () => _vm.HasMoreStickers);
 
             void BindMode(bool fav)
             {
@@ -1426,14 +1456,12 @@ namespace Anna.Android
                 favBtn.Selected = fav;
                 if (!fav)
                 {
-                    moreBtn.Visibility = ViewStates.Gone;
                     statusTv.Visibility = ViewStates.Gone;
                     grid.Adapter = qqAdapter;
                 }
                 else
                 {
                     grid.Adapter = favAdapter;
-                    moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
                     statusTv.Text = _vm.CustomStickerUrls.Count > 0 ? _vm.StickerCountStatus : "Loading...";
                     statusTv.Visibility = ViewStates.Visible;
                 }
@@ -1449,27 +1477,16 @@ namespace Anna.Android
                     RunOnUiThread(() =>
                     {
                         favAdapter.NotifyDataSetChanged();
-                        moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
                         statusTv.Text = _vm.CustomStickerUrls.Count > 0 ? _vm.StickerCountStatus : "No favorite stickers";
                     });
                 }
             };
-            moreBtn.Click += (_, __) =>
-            {
-                _vm.LoadMoreStickers();
-                grid.Post(() =>
-                {
-                    favAdapter.NotifyDataSetChanged();
-                    moreBtn.Visibility = _vm.HasMoreStickers ? ViewStates.Visible : ViewStates.Gone;
-                    statusTv.Text = _vm.StickerCountStatus;
-                });
-            };
 
             grid.ItemClick += async (_, e) =>
             {
-                dialog.Dismiss();
                 if (!showingFav)
                 {
+                    dialog.Dismiss();
                     if (e.Position >= 0 && e.Position < QqFaceCatalog.SystemFaces.Count)
                     {
                         await _vm.SendFaceAsync(QqFaceCatalog.SystemFaces[e.Position].Id);
@@ -1477,6 +1494,22 @@ namespace Anna.Android
                 }
                 else
                 {
+                    if (e.Position == _vm.CustomStickerUrls.Count && _vm.HasMoreStickers)
+                    {
+                        var prevCount = _vm.CustomStickerUrls.Count;
+                        _vm.LoadMoreStickers();
+                        grid.Post(() =>
+                        {
+                            favAdapter.NotifyDataSetChanged();
+                            statusTv.Text = _vm.StickerCountStatus;
+                            if (_vm.CustomStickerUrls.Count > prevCount)
+                            {
+                                grid.SetSelection(prevCount);
+                            }
+                        });
+                        return;
+                    }
+                    dialog.Dismiss();
                     if (e.Position >= 0 && e.Position < _vm.CustomStickerUrls.Count)
                     {
                         await _vm.SendImageUrlAsync(_vm.CustomStickerUrls[e.Position], isSticker: true);
@@ -1546,17 +1579,46 @@ namespace Anna.Android
 
         private sealed class StickerGridAdapter : BaseAdapter<string>
         {
+            private const int TypeSticker = 0;
+            private const int TypeLoadMore = 1;
+
             private readonly Context _ctx;
             private readonly IList<string> _urls;
             private readonly bool _lowBandwidth;
-            public StickerGridAdapter(Context ctx, IList<string> urls, bool lowBandwidth) { _ctx = ctx; _urls = urls; _lowBandwidth = lowBandwidth; }
-            public override string this[int position] => _urls[position];
-            public override int Count => _urls.Count;
+            private readonly Func<bool> _hasMore;
+
+            public StickerGridAdapter(Context ctx, IList<string> urls, bool lowBandwidth, Func<bool> hasMore)
+            {
+                _ctx = ctx;
+                _urls = urls;
+                _lowBandwidth = lowBandwidth;
+                _hasMore = hasMore;
+            }
+
+            public override string this[int position] => position < _urls.Count ? _urls[position] : string.Empty;
+            public override int Count => _urls.Count + (_hasMore() ? 1 : 0);
+            public override int ViewTypeCount => 2;
+            public override int GetItemViewType(int position) => position < _urls.Count ? TypeSticker : TypeLoadMore;
             public override long GetItemId(int position) => position;
 
             public override View GetView(int position, View? convertView, ViewGroup? parent)
             {
                 var d = _ctx.Resources?.DisplayMetrics?.Density ?? 1f;
+                if (GetItemViewType(position) == TypeLoadMore)
+                {
+                    var tv = convertView as TextView ?? new TextView(_ctx)
+                    {
+                        Gravity = GravityFlags.Center,
+                        Text = "更多...",
+                        LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, (int)(56 * d))
+                    };
+                    tv.SetTextSize(ComplexUnitType.Dip, 12f);
+                    tv.SetTextColor(Color.ParseColor("#765CA8"));
+                    tv.SetBackgroundColor(Color.ParseColor("#EFEFF5"));
+                    tv.SetPadding((int)(4 * d), (int)(4 * d), (int)(4 * d), (int)(4 * d));
+                    return tv;
+                }
+
                 var img = convertView as ImageView ?? new ImageView(_ctx)
                 {
                     LayoutParameters = new AbsListView.LayoutParams(ViewGroup.LayoutParams.MatchParent, (int)(56 * d))
