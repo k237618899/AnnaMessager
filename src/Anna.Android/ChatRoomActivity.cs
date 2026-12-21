@@ -150,13 +150,17 @@ namespace Anna.Android
                     await _vm.LoadOlderHistoryAsync();
                     _messageList.Post(() =>
                     {
+                        if (IsFinishing || IsDestroyed) return;
                         var added = _lastPrependedCount;
                         if (added > 0)
                         {
                             Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
                             _messageList.RequestFocus();
-                            var focusPos = Math.Max(0, added - 1);
-                            _messageList.SetSelection(focusPos);
+                            if (_savedFirstPos == 0)
+                            {
+                                var focusPos = Math.Max(0, added - 1);
+                                _messageList.SetSelection(focusPos);
+                            }
                         }
                         else if (_vm.IsHistoryRetryable)
                         {
@@ -1498,15 +1502,18 @@ namespace Anna.Android
                     {
                         var prevCount = _vm.CustomStickerUrls.Count;
                         _vm.LoadMoreStickers();
-                        grid.Post(() =>
+                        favAdapter.NotifyDataSetChanged();
+                        statusTv.Text = _vm.StickerCountStatus;
+                        if (_vm.CustomStickerUrls.Count > prevCount)
                         {
-                            favAdapter.NotifyDataSetChanged();
-                            statusTv.Text = _vm.StickerCountStatus;
-                            if (_vm.CustomStickerUrls.Count > prevCount)
+                            grid.Post(() =>
                             {
-                                grid.SetSelection(prevCount);
-                            }
-                        });
+                                if (!IsFinishing && !IsDestroyed)
+                                {
+                                    grid.SetSelection(prevCount);
+                                }
+                            });
+                        }
                         return;
                     }
                     dialog.Dismiss();
@@ -1626,13 +1633,10 @@ namespace Anna.Android
                 img.SetScaleType(ImageView.ScaleType.FitCenter);
                 img.SetPadding((int)(3 * d), (int)(3 * d), (int)(3 * d), (int)(3 * d));
                 var url = _urls[position];
+                img.SetImageDrawable(null);
                 if (!_lowBandwidth && !string.IsNullOrEmpty(url))
                 {
                     AndroidAppServices.Current.ImageLoader.LoadInto(img, url, 110);
-                }
-                else
-                {
-                    img.SetImageDrawable(null);
                 }
                 return img;
             }
