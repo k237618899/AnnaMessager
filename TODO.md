@@ -1,6 +1,19 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
-## 已完成里程碑 (v1.0.18)
+## 已完成里程碑 (v1.0.23)
+
+- [x] **AnnaHub 圖片／語音發送修復與 `JValue` 防護**：
+  - [x] `AnnaHubBackend` 自動將 `ImageSegment` / `AudioSegment` 的 `Base64Data` 上傳至 `POST /media/client-upload`（保留本地預覽、45s 逾時、禁用自動重定向防權杖外洩、驗證回傳字串型別）。
+  - [x] 修復 `JValue` 型別假設並將防護擴展至 incoming events；`ChatSessionStore.SendMessageAsync` 上傳或發送拋錯時正確將樂觀氣泡轉為 `Failed` 並刷新 UI。
+  - [x] 同步 `AnnaHubContracts.cs`（與 Hub 契約檔零差異），新增 **Telegram** 徽章（`TG` / `#26A5E4` / `Telegram`）。
+- [x] **Android 翻蓋機（SH-02L）語音錄製、圖片／拍照發送與 D-Pad 順手度升級**：
+  - [x] 零依賴 `CameraFileProvider`、動態權限請求（`RECORD_AUDIO` / `CAMERA`）、`MediaRecorder` M4A/AAC 錄音發送（無語音轉文字）與安全釋放（`Stop()` 失敗防上傳損毀檔）。
+  - [x] `ImageSendHelper` 單次矩陣 EXIF 旋轉與縮放、OOM 降採樣/`Rgb565` 回退與低記憶體預覽確認。
+  - [x] 底列拆分為獨立 `[☺]`（表情／收藏表情）與 `[+]`（錄音／選圖／拍照）；收藏表情 `更多...` 移至網格最尾端並同步更新 `NotifyDataSetChanged()`、複用前清空舊圖防閃爍。
+  - [x] 進聊天室預設聚焦輸入框；點完 `Older` 自動把焦點移進訊息列表並在 `_savedFirstPos == 0` 時跳至新載入批次尾端。
+- [x] **單元測試**：`Anna.Core.Tests` **125/125**（含 `[Fact]` 與 `[Theory]`）全數通過。
+
+## 已完成里程碑 (v1.0.18–v1.0.19)
 
 - [x] **AnnaHub 多 IM 聚合閘道正式接入**：
   - [x] 單一 WebSocket 同時聚合 **QQ**、**Microsoft Teams** 與 **WhatsApp**（詳見獨立專案 [AnnaHub](https://github.com/k237618899/AnnaHub) 與 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）。
@@ -43,7 +56,8 @@
   - [x] 聊天室內新增快速發送「QQ 系統表情」與「收藏表情」選單（適配純實體方向鍵）。
   - [x] 表情面板載入加速：為 336 組 QQ 系統表情與收藏表情加入本機磁碟 LRU 快取（32MB 上限＋併發提升至 4），消除每次打開表情選單的網路延遲。
   - [x] 轉發訊息支援嵌套與多媒體瀏覽：將 `ChatRoomActivity` 純文字 `AlertDialog` 改為複用 `MessageAdapter` 的可互動 `ListView` 彈窗，支援點擊圖片/語音/影片及遞迴打開多層 `Forward`。
-  - [ ] 聊天室內新增「語音錄製」選單（適配純實體方向鍵）。
+  - [x] 聊天室內新增「語音錄製」選單（適配純實體方向鍵，M4A/AAC）。
+  - [x] 聊天室內新增「選擇圖片」與「拍照發送」（零依賴 `CameraFileProvider` + EXIF 旋轉縮放壓縮 + OOM 回退）。
   - [ ] 將 `MessageAdapter` 滾動預載與本地圖檔快取進一步壓縮以適配 512MB~1GB 舊款按鍵機。
 - [ ] **AnnaHub 多 IM 聚合閘道計畫**（詳見 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）：
   - [x] Phase 1：新建 `AnnaHub` C# 服務（PostgreSQL 19 + `Npgsql` + Web 後台含 Passkey + 內建 QQ/Teams）與 `AnnaMessagerNext` Scheme A 統一收件箱 UI。
@@ -52,4 +66,4 @@
 - [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
 - [ ] **本機 x64 套件續作**：本次以相同簽章與新權杖部署到日常 Windows x64 環境；下一版可補上正式安裝器／受控簽章信任流程，以及 `Offline` 標題與綠點 `Connected` 副標並存時的視覺一致性。
-- [ ] **x64 圖片傳送 JSON 例外**：v1.0.19 實際使用時出現「傳送圖片失敗: Cannot access child value on Newtonsoft.Json.Linq.JValue.」；定位 `SendImageAsync`／圖片訊息酬載中把 `JValue` 當子物件讀取的路徑並補回歸測試。
+- [x] **x64 圖片傳送 JSON 例外**：已在 `v1.0.20`–`v1.0.23` 透過 `/media/client-upload` 與 `JObject` 型別防護修復並補回歸測試。

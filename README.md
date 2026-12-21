@@ -10,7 +10,8 @@
 
 - **雙模式連線（直連 / AnnaHub 聚合閘道）**：
   - **直連模式**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event），可選配獨立 `tools/teams-bridge`。
-  - **AnnaHub 模式（`v1.0.18` 里程碑）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams 與 WhatsApp**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us` 識別、平台色塊首字母頭像與自動隱藏多餘的 Teams/轉碼設定。
+  - **AnnaHub 模式（`v1.0.23` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us` 識別、平台色塊首字母頭像與自動隱藏多餘的 Teams/轉碼設定。
+  - **圖片與語音發送修復（v1.0.20–v1.0.23）**：透過 `POST /media/client-upload` 自動上傳 `Base64Data`（保留本地預覽、45s 逾時、禁止自動重定向、失敗正確標記 `Failed` 狀態）並全路徑防護 `JValue` 例外；同步 `AnnaHubContracts.cs` 並新增 Telegram 徽章（`TG` / `#26A5E4`）。
   - 連接 AnnaHub 時，媒體轉碼會自動路由至 AnnaHub 內建的 `/media/proxy`（支援伺服器 NVIDIA `h264_nvenc` 硬體加速與 `rkey` 過期自動刷新），且對已位於 AnnaHub `/media/` 的本地圖片自動避免重複套娃代理。
   - AnnaHub `/media/{id}` 與 `/media/proxy/{kind}` 需要 Hub 用戶認證：客戶端僅對同源 Hub 媒體 URL（含 proxy 外層）附加 `access_token`，並原樣保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不會收到 `access_token`。
   - **歷史媒體補拉與重試（v1.0.19）**：WhatsApp 舊歷史圖片／影片於點開時經 `media.resolve`／`file.resolve` 向 sidecar 補抓解密；`complete`／`retryable`／`error` 狀態與重試 UI 區分成功、可重試及永久錯誤。
@@ -26,6 +27,7 @@
     - **模式 B（關閉，預設省電）**：`TimeTrigger` 每 15 分鐘單程序背景檢查新訊息並發送本地 Toast。
 - **Android 翻蓋／按鍵機原生客戶端（`Anna.Android`）**：
   - 100% D-Pad 方向鍵與確定鍵操作（支援非觸控硬體裝置），低頻寬保護與外部影音／檔案播放器聯動。
+  - 聊天室底列採獨立 **`[☺]`**（表情／收藏表情，網格尾端整合 `更多...` 載入）與 **`[+]`**（`MediaRecorder` M4A/AAC 錄音發送、選圖壓縮、零依賴 `CameraFileProvider` 拍照發送）雙按鈕；支援單次矩陣 EXIF 旋轉縮放與 OOM 回退、進聊天室預設聚焦輸入框，以及點完 `Older` 自動聚焦訊息列表並保留捲動錨點。
 - **伺服器端輕量 FFmpeg 轉碼代理（`tools/media-proxy`）**：
   - 解決 WP10 無法原生解碼 WebP、HEVC (`hvc1`) 影片及騰訊 SILK 語音的問題，並可限制輸出解析度與碼率（預設寬 640px、24fps、650kbps）節省手機流量。
 - **Microsoft Teams 雙開橋接（`tools/teams-bridge`，可選開關）**：
@@ -53,7 +55,7 @@ AnnaMessagerNext/
 │   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
 │   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
 ├── tests/
-│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 111 項全數通過)
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 125 項全數通過)
 ├── tools/
 │   ├── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
 │   └── teams-bridge/             # Power Automate + OneDrive Microsoft Teams 橋接服務
