@@ -261,6 +261,15 @@ namespace AnnaHub.Contracts
 
         [JsonProperty("has_more")]
         public bool HasMore { get; set; }
+
+        [JsonProperty("complete")]
+        public bool? Complete { get; set; }
+
+        [JsonProperty("retryable")]
+        public bool? Retryable { get; set; }
+
+        [JsonProperty("error")]
+        public string Error { get; set; }
     }
 
     public sealed class AdapterRegisterPayload

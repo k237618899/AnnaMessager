@@ -35,6 +35,8 @@ namespace Anna.Core.ViewModels
         private string _historyCursor;
         private bool _hasMoreHistory = true;
         private bool _isLoadingHistory;
+        private bool _isHistoryRetryable;
+        private string _historyStatusText;
         private bool _isSending;
         private bool _isAtBottom = true;
         private bool _trimmedNewestTail;
@@ -52,7 +54,7 @@ namespace Anna.Core.ViewModels
             Messages = new ObservableCollection<UnifiedMessage>();
             CustomStickerUrls = new ObservableCollection<string>();
             SendTextCommand = new AsyncRelayCommand(SendTextAsync, () => CanSendText);
-            LoadOlderCommand = new AsyncRelayCommand(LoadOlderHistoryAsync, () => !IsLoadingHistory && HasMoreHistory);
+            LoadOlderCommand = new AsyncRelayCommand(LoadOlderHistoryAsync, () => !IsLoadingHistory && (HasMoreHistory || IsHistoryRetryable));
             RecallCommand = new AsyncRelayCommand<UnifiedMessage>(m => m != null ? _store.RecallMessageAsync(_conversation, m.MessageId) : Task.FromResult(false));
             SetReplyTargetCommand = new RelayCommand<UnifiedMessage>(m => ReplyTarget = m);
             ClearReplyTargetCommand = new RelayCommand(() => ReplyTarget = null);
@@ -118,6 +120,8 @@ namespace Anna.Core.ViewModels
                 if (SetProperty(ref _isLoadingHistory, value))
                 {
                     LoadOlderCommand.RaiseCanExecuteChanged();
+                    OnPropertyChanged(nameof(LoadOlderLabel));
+                    OnPropertyChanged(nameof(CanAutoLoadOlder));
                 }
             }
         }
@@ -130,9 +134,37 @@ namespace Anna.Core.ViewModels
                 if (SetProperty(ref _hasMoreHistory, value))
                 {
                     LoadOlderCommand.RaiseCanExecuteChanged();
+                    OnPropertyChanged(nameof(HasOlderHistory));
+                    OnPropertyChanged(nameof(CanAutoLoadOlder));
                 }
             }
         }
+
+        /// <summary>True when the last remote history request failed and may be retried.</summary>
+        public bool IsHistoryRetryable
+        {
+            get => _isHistoryRetryable;
+            private set
+            {
+                if (SetProperty(ref _isHistoryRetryable, value))
+                {
+                    LoadOlderCommand.RaiseCanExecuteChanged();
+                    OnPropertyChanged(nameof(HasOlderHistory));
+                    OnPropertyChanged(nameof(LoadOlderLabel));
+                    OnPropertyChanged(nameof(CanAutoLoadOlder));
+                }
+            }
+        }
+
+        public string HistoryStatusText
+        {
+            get => _historyStatusText;
+            private set => SetProperty(ref _historyStatusText, value);
+        }
+
+        public bool HasOlderHistory => HasMoreHistory || IsHistoryRetryable;
+
+        public string LoadOlderLabel => IsLoadingHistory ? "Loading..." : (IsHistoryRetryable ? "Retry" : "Older");
 
         public bool IsSending
         {
@@ -149,7 +181,7 @@ namespace Anna.Core.ViewModels
 
         public bool CanSendText => !IsSending && !string.IsNullOrWhiteSpace(InputText);
 
-        public bool CanAutoLoadOlder => HasMoreHistory && !IsLoadingHistory;
+        public bool CanAutoLoadOlder => HasMoreHistory && !IsLoadingHistory && !IsHistoryRetryable;
 
         public bool SupportsCustomStickers => _store.Capabilities.SupportsCustomStickers;
 
@@ -212,6 +244,8 @@ namespace Anna.Core.ViewModels
             _conversation = key;
             _historyCursor = null;
             _trimmedNewestTail = false;
+            IsHistoryRetryable = false;
+            HistoryStatusText = null;
             HasMoreHistory = _store.Capabilities.SupportsRemoteHistory;
 
             var summary = _store.GetOrCreateConversation(key, title);
@@ -351,10 +385,10 @@ namespace Anna.Core.ViewModels
             }
         }
 
-        public Task<string> ResolveFileUrlAsync(FileSegment file)
+        public async Task<string> ResolveFileUrlAsync(FileSegment file)
         {
-            if (file == null || !_conversation.IsValid) return Task.FromResult<string>(null);
-            return _store.ResolveFileUrlAsync(_conversation, file);
+            if (file == null || !_conversation.IsValid) return null;
+            return NormalizeMediaUrl(await _store.ResolveFileUrlAsync(_conversation, file).ConfigureAwait(false));
         }
 
         public async Task LoadStickersAsync()
@@ -464,6 +498,19 @@ namespace Anna.Core.ViewModels
                     page = await _store.LoadMoreHistoryAsync(conv, _historyCursor, 20);
                     if (conv != _conversation) return;
 
+                    if (page.Retryable)
+                    {
+                        // Keep the cursor and HasMore from the last successful page so a
+                        // manual retry resumes from the same place instead of skipping it.
+                        IsHistoryRetryable = true;
+                        HistoryStatusText = string.IsNullOrWhiteSpace(page.Error)
+                            ? "Couldn't load older messages. Tap Retry."
+                            : page.Error;
+                        break;
+                    }
+
+                    IsHistoryRetryable = false;
+                    HistoryStatusText = null;
                     _historyCursor = page.NextCursor;
                     HasMoreHistory = page.HasMore;
 
@@ -575,6 +622,8 @@ namespace Anna.Core.ViewModels
             }
             catch
             {
+                IsHistoryRetryable = true;
+                HistoryStatusText = "Couldn't load older messages. Tap Retry.";
             }
             finally
             {
@@ -585,19 +634,19 @@ namespace Anna.Core.ViewModels
         public string TryGetCachedImageUrl(ImageSegment segment)
         {
             if (segment == null) return null;
-            if (!string.IsNullOrEmpty(segment.Url)) return segment.Url;
+            if (!string.IsNullOrEmpty(segment.Url)) return NormalizeMediaUrl(segment.Url);
             if (!string.IsNullOrEmpty(segment.ResourceId) && _mediaUrlCache.TryGetValue(segment.ResourceId, out var cached))
             {
-                return cached;
+                return NormalizeMediaUrl(cached);
             }
             return null;
         }
 
         public Task<string> ResolveMediaSegmentUrlAsync(string directUrl, string resourceId)
         {
-            if (!string.IsNullOrEmpty(directUrl)) return Task.FromResult(directUrl);
+            if (!string.IsNullOrEmpty(directUrl)) return Task.FromResult(NormalizeMediaUrl(directUrl));
             if (string.IsNullOrEmpty(resourceId)) return Task.FromResult<string>(null);
-            if (_mediaUrlCache.TryGetValue(resourceId, out var cached)) return Task.FromResult(cached);
+            if (_mediaUrlCache.TryGetValue(resourceId, out var cached)) return Task.FromResult(NormalizeMediaUrl(cached));
             return _inFlightResolutions.GetOrAdd(resourceId, k => ResolveAndCacheAsync(k, k));
         }
 
@@ -621,7 +670,7 @@ namespace Anna.Core.ViewModels
                     var converted = await ResolveMediaSegmentUrlAsync(null, segment.ResourceId).ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(converted) && !string.Equals(converted, segment.ResourceId, StringComparison.Ordinal))
                     {
-                        return converted;
+                        return NormalizeMediaUrl(converted);
                     }
                 }
             }
@@ -649,12 +698,12 @@ namespace Anna.Core.ViewModels
                             var resolved = await ResolveMediaSegmentUrlAsync(null, fresh.ResourceId).ConfigureAwait(false);
                             if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, fresh.ResourceId, StringComparison.Ordinal))
                             {
-                                return resolved;
+                                return NormalizeMediaUrl(resolved);
                             }
                         }
                         if (!string.IsNullOrEmpty(fresh.Url))
                         {
-                            return fresh.Url;
+                            return NormalizeMediaUrl(fresh.Url);
                         }
                     }
                 }
@@ -703,13 +752,14 @@ namespace Anna.Core.ViewModels
 
             if (_mediaUrlCache.TryGetValue(key, out var cached))
             {
-                return cached;
+                return NormalizeMediaUrl(cached);
             }
 
             if (!string.IsNullOrEmpty(segment.Url))
             {
-                _mediaUrlCache[key] = segment.Url;
-                return segment.Url;
+                var directUrl = NormalizeMediaUrl(segment.Url);
+                _mediaUrlCache[key] = directUrl;
+                return directUrl;
             }
 
             var resolutionTask = _inFlightResolutions.GetOrAdd(key, k => ResolveAndCacheAsync(k, segment.ResourceId));
@@ -739,6 +789,7 @@ namespace Anna.Core.ViewModels
                         }
                         if (!string.IsNullOrEmpty(freshUrl))
                         {
+                            freshUrl = NormalizeMediaUrl(freshUrl);
                             var oldKey = !string.IsNullOrEmpty(segment.ResourceId) ? segment.ResourceId : segment.Url;
                             if (!string.IsNullOrEmpty(oldKey))
                             {
@@ -760,13 +811,14 @@ namespace Anna.Core.ViewModels
                 var resolved = await _store.ResolveMediaUrlAsync(lookupKey).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, lookupKey, StringComparison.Ordinal))
                 {
+                    resolved = NormalizeMediaUrl(resolved);
                     _mediaUrlCache[lookupKey] = resolved;
                     segment.Url = resolved;
                     return resolved;
                 }
             }
 
-            return segment.Url;
+            return NormalizeMediaUrl(segment.Url);
         }
 
         public async Task<string> RefreshVideoUrlAsync(UnifiedMessage msg, VideoSegment segment)
@@ -794,6 +846,7 @@ namespace Anna.Core.ViewModels
                         }
                         if (!string.IsNullOrEmpty(freshUrl))
                         {
+                            freshUrl = NormalizeMediaUrl(freshUrl);
                             var oldKey = !string.IsNullOrEmpty(segment.ResourceId) ? segment.ResourceId : segment.Url;
                             if (!string.IsNullOrEmpty(oldKey))
                             {
@@ -814,13 +867,25 @@ namespace Anna.Core.ViewModels
                 var resolved = await _store.ResolveMediaUrlAsync(segment.ResourceId).ConfigureAwait(false);
                 if (!string.IsNullOrEmpty(resolved) && !string.Equals(resolved, segment.ResourceId, StringComparison.Ordinal))
                 {
+                    resolved = NormalizeMediaUrl(resolved);
                     _mediaUrlCache[segment.ResourceId] = resolved;
                     segment.Url = resolved;
                     return resolved;
                 }
             }
 
-            return segment.Url;
+            return NormalizeMediaUrl(segment.Url);
+        }
+
+        /// <summary>
+        /// Attaches the AnnaHub user token to same-origin Hub media URLs, including ones that were
+        /// persisted in message history or cached before the token was known. Non-Hub backends,
+        /// third-party hosts, opaque resource ids and data/base64 URIs pass through unchanged.
+        /// </summary>
+        private string NormalizeMediaUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return url;
+            return _store.EnsureMediaUrlAuth(url);
         }
 
         private async Task<string> ResolveAndCacheAsync(string key, string resourceId)
@@ -828,6 +893,7 @@ namespace Anna.Core.ViewModels
             try
             {
                 var resolved = await _store.ResolveMediaUrlAsync(resourceId).ConfigureAwait(false);
+                resolved = NormalizeMediaUrl(resolved);
                 if (!string.IsNullOrEmpty(resolved))
                 {
                     _mediaUrlCache[key] = resolved;

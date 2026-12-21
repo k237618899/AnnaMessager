@@ -380,9 +380,10 @@
                 Grid.Column="1"
                 Padding="10,4"
                 Command="{Binding LoadOlderCommand}"
-                Content="Older"
+                Content="{Binding LoadOlderLabel}"
                 FontSize="12"
-                Visibility="{Binding HasMoreHistory, Converter={StaticResource BoolToVis}}" />
+                ToolTipService.ToolTip="{Binding HistoryStatusText}"
+                Visibility="{Binding HasOlderHistory, Converter={StaticResource BoolToVis}}" />
         </Grid>
 
         <ListView

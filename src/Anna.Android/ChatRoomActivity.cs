@@ -109,9 +109,7 @@ namespace Anna.Android
             _olderBtn.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
             _olderBtn.Click += async (_, __) =>
             {
-                if (!_olderBtn.Enabled) return;
-                _olderBtn.Enabled = false;
-                _olderBtn.Text = "...";
+                if (!_olderBtn.Enabled || _vm.IsLoadingHistory) return;
                 _lastPrependedCount = 0;
                 try
                 {
@@ -119,20 +117,23 @@ namespace Anna.Android
                     _messageList.Post(() =>
                     {
                         var added = _lastPrependedCount;
-                        if (added <= 0)
+                        if (added > 0)
                         {
-                            Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
+                            Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
+                        }
+                        else if (_vm.IsHistoryRetryable)
+                        {
+                            Toast.MakeText(this, _vm.HistoryStatusText ?? "Couldn't load older messages. Tap Retry.", ToastLength.Short)?.Show();
                         }
                         else
                         {
-                            Toast.MakeText(this, $"Loaded {added} older", ToastLength.Short)?.Show();
+                            Toast.MakeText(this, "No older messages", ToastLength.Short)?.Show();
                         }
                     });
                 }
                 finally
                 {
-                    _olderBtn.Text = "Older";
-                    _olderBtn.Enabled = true;
+                    _messageList.Post(() => ApplyHistoryButtonState());
                 }
             };
             header.AddView(_olderBtn);
@@ -610,10 +611,17 @@ namespace Anna.Android
             RunOnUiThread(() =>
             {
                 _titleView.Text = _vm.Title;
-                _olderBtn.Visibility = _vm.HasMoreHistory ? ViewStates.Visible : ViewStates.Gone;
+                ApplyHistoryButtonState();
                 _replyBar.Visibility = _vm.HasReplyTarget ? ViewStates.Visible : ViewStates.Gone;
                 _replyLabel.Text = _vm.ReplyTarget != null ? $"Reply to {_vm.ReplyTarget.SenderName}" : string.Empty;
             });
+        }
+
+        private void ApplyHistoryButtonState()
+        {
+            _olderBtn.Visibility = _vm.HasOlderHistory ? ViewStates.Visible : ViewStates.Gone;
+            _olderBtn.Text = _vm.LoadOlderLabel;
+            _olderBtn.Enabled = !_vm.IsLoadingHistory && _vm.LoadOlderCommand.CanExecute(null);
         }
 
         private void OnMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -987,12 +995,13 @@ namespace Anna.Android
                             AndroidAppServices.Current.ImageLoader.LoadBase64Into(iv, imgSeg.Base64Data, 240);
                             if (!hasTextOrAttach && i == 0) holder.Body.Visibility = ViewStates.Gone;
                         }
-                        else if (!string.IsNullOrEmpty(imgSeg.Url))
-                        {
-                            LoadUrlWithRefreshFallback(holder, iv, msg, imgSeg, tokenBase, imgSeg.Url!, hasTextOrAttach, i == 0, allowRefresh: !_isInsideForward);
-                        }
                         else
                         {
+                            // Always resolve through the view model, even when the segment already
+                            // carries a URL: in Hub mode that attaches the user credential
+                            // (access_token) to same-origin /media/... URLs while preserving the
+                            // per-file HMAC "token" already present. Non-Hub backends return the
+                            // same URL unchanged.
                             iv.Tag = null;
                             iv.Visibility = ViewStates.Gone;
                             _ = BindImageAsync(holder, iv, msg, imgSeg, tokenBase, hasTextOrAttach, i == 0);

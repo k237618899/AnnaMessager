@@ -113,27 +113,25 @@ namespace Anna.Core.Backends.AnnaHub
                 return string.Empty;
             }
 
+            var origin = GetHubMediaOrigin();
             Uri targetUri;
             if (Uri.TryCreate(relativeOrAbsolutePath, UriKind.Absolute, out var absUri) &&
                 (string.Equals(absUri.Scheme, "http", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(absUri.Scheme, "https", StringComparison.OrdinalIgnoreCase)))
             {
-                if (_resolvedHttpOrigin != null &&
-                    !string.Equals(absUri.Authority, _resolvedHttpOrigin.Authority, StringComparison.OrdinalIgnoreCase))
+                // Never attach the Hub user token to a third-party host. If the Hub origin is not
+                // known yet, leave absolute URLs untouched rather than guessing where they belong.
+                if (origin == null ||
+                    !string.Equals(absUri.Authority, origin.Authority, StringComparison.OrdinalIgnoreCase))
                 {
-                    return absUri.AbsoluteUri;
+                    return lowBandwidth
+                        ? HubMediaUrlBuilder.AppendQuery(absUri.AbsoluteUri, "thumb=1&w=256")
+                        : absUri.AbsoluteUri;
                 }
                 targetUri = absUri;
             }
             else
             {
-                var origin = _resolvedHttpOrigin;
-                if (origin == null && _profile != null && !string.IsNullOrWhiteSpace(_profile.ServerUrl))
-                {
-                    var httpBase = RedirectResolver.ToHttpScheme(new Uri(_profile.ServerUrl));
-                    origin = new Uri($"{httpBase.Scheme}://{httpBase.Authority}");
-                }
-
                 if (origin == null)
                 {
                     return relativeOrAbsolutePath;
@@ -152,24 +150,69 @@ namespace Anna.Core.Backends.AnnaHub
                     : "/" + relativeOrAbsolutePath);
             }
 
-            var sb = new StringBuilder(targetUri.AbsoluteUri);
-            var hasQuery = !string.IsNullOrEmpty(targetUri.Query);
-
-            if (_profile != null && !string.IsNullOrWhiteSpace(_profile.AccessToken))
+            // The Hub user session travels as access_token; the per-file HMAC "token" already in
+            // the URL (if any) must be preserved exactly as issued by the server/adapter.
+            var url = targetUri.AbsoluteUri;
+            if (origin != null && _profile != null && !string.IsNullOrWhiteSpace(_profile.AccessToken))
             {
-                sb.Append(hasQuery ? "&" : "?");
-                sb.Append("token=");
-                sb.Append(Uri.EscapeDataString(_profile.AccessToken));
-                hasQuery = true;
+                url = HubMediaUrlBuilder.EnsureAccessToken(url, origin.AbsoluteUri, _profile.AccessToken);
             }
 
             if (lowBandwidth)
             {
-                sb.Append(hasQuery ? "&" : "?");
-                sb.Append("thumb=1&w=256");
+                url = HubMediaUrlBuilder.AppendQuery(url, "thumb=1&w=256");
             }
 
-            return sb.ToString();
+            return url;
+        }
+
+        /// <summary>
+        /// Adds the Hub user token to a same-origin Hub media URL no matter where the URL came
+        /// from (server mapping, media cache or persisted message). Third-party hosts and
+        /// non-media routes are returned unchanged.
+        /// </summary>
+        public string EnsureMediaUrlAuth(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return url;
+            var origin = GetHubMediaOrigin();
+            if (origin == null || _profile == null || string.IsNullOrWhiteSpace(_profile.AccessToken))
+            {
+                return url;
+            }
+            return HubMediaUrlBuilder.EnsureAccessToken(url, origin.AbsoluteUri, _profile.AccessToken);
+        }
+
+        private Uri GetHubMediaOrigin()
+        {
+            if (_resolvedHttpOrigin != null) return _resolvedHttpOrigin;
+            if (_profile != null && !string.IsNullOrWhiteSpace(_profile.ServerUrl) &&
+                Uri.TryCreate(_profile.ServerUrl, UriKind.Absolute, out var rawUri))
+            {
+                try
+                {
+                    var httpBase = RedirectResolver.ToHttpScheme(rawUri);
+                    return new Uri($"{httpBase.Scheme}://{httpBase.Authority}");
+                }
+                catch (UriFormatException)
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        private string NormalizeResolvedMediaUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+            if (url.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("media/", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return ResolveMediaUri(url, false);
+            }
+            // Non-media relative values (e.g. an opaque token) are not Hub media routes.
+            return url;
         }
 
         public async Task<SelfProfile> GetSelfProfileAsync(CancellationToken cancellationToken = default(CancellationToken))
@@ -352,6 +395,9 @@ namespace Anna.Core.Backends.AnnaHub
 
             page.NextCursor = dtoPage.NextCursor;
             page.HasMore = dtoPage.HasMore;
+            page.Retryable = dtoPage.Retryable ?? false;
+            page.Complete = dtoPage.Complete ?? !page.Retryable;
+            page.Error = dtoPage.Error;
             if (dtoPage.Items != null)
             {
                 foreach (var msgDto in dtoPage.Items)
@@ -476,7 +522,7 @@ namespace Anna.Core.Backends.AnnaHub
             if (resourceId.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                 resourceId.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
-                return resourceId;
+                return ResolveMediaUri(resourceId, false);
             }
             if (resourceId.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) ||
                 resourceId.StartsWith("media/", StringComparison.OrdinalIgnoreCase))
@@ -492,13 +538,19 @@ namespace Anna.Core.Backends.AnnaHub
                 {
                     platform = active[0].Platform;
                 }
+                // History media is uploaded by its originating adapter. The active
+                // platform list is ordered by connection, not by the chat's platform.
+                if (resourceId.StartsWith("whatsapp-history:", StringComparison.OrdinalIgnoreCase))
+                {
+                    platform = HubPlatforms.WhatsApp;
+                }
 
                 var parameters = new JObject { ["resource_id"] = resourceId };
                 var resp = await InvokeAsync("media.resolve", platform, parameters, cancellationToken).ConfigureAwait(false);
                 var url = resp.Data?["url"]?.ToString();
                 if (!string.IsNullOrEmpty(url))
                 {
-                    return url;
+                    return NormalizeResolvedMediaUrl(url);
                 }
             }
             catch
@@ -567,7 +619,7 @@ namespace Anna.Core.Backends.AnnaHub
                 (file.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                  file.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             {
-                return file.Url;
+                return ResolveMediaUri(file.Url, false);
             }
 
             var fileId = !string.IsNullOrEmpty(file.FileId) ? file.FileId : file.FileName;
@@ -584,7 +636,7 @@ namespace Anna.Core.Backends.AnnaHub
                 var url = resp.Data?["url"]?.ToString();
                 if (!string.IsNullOrEmpty(url))
                 {
-                    return url;
+                    return NormalizeResolvedMediaUrl(url);
                 }
             }
             catch

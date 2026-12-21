@@ -47,8 +47,8 @@ $msbuild = "C:\Program Files (x86)\Microsoft Visual Studio\2017\Professional\MSB
 ```powershell
 $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -like "*Jacob Hsu*" } | Select-Object -First 1
 $signtool = "C:\Program Files (x86)\Windows Kits\10\Bin\10.0.15063.0\x86\signtool.exe"
-$armDir = "src\Anna.UWP\AppPackages\Anna.UWP_1.0.13.0_ARM_Test"
-$armAppx = "$armDir\Anna.UWP_1.0.13.0_ARM.appx"
+$armDir = "src\Anna.UWP\AppPackages\Anna.UWP_1.0.18.0_ARM_Test"
+$armAppx = "$armDir\Anna.UWP_1.0.18.0_ARM.appx"
 
 & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $armAppx
 

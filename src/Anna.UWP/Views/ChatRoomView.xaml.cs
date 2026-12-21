@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
+using Anna.Core.Backends.AnnaHub;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Foundation.Metadata;
@@ -86,6 +87,8 @@ namespace Anna.UWP.Views
         private bool _lowBandwidth;
         private bool _isInitialOpening;
         private string _mediaProxyBaseUrl;
+        private bool _isHubMediaAuthEnabled;
+        private string _hubMediaAccessToken;
         private UnifiedMessage _pendingAnchorItem;
         private double _pendingAnchorOffsetY;
         private bool _isRestoringScrollAnchor;
@@ -145,9 +148,12 @@ namespace Anna.UWP.Views
             var prefs = await UwpAppServices.Current.Storage.GetPreferencesAsync();
             _lowBandwidth = prefs != null && prefs.LowBandwidthMode;
             var store = UwpAppServices.Current?.SessionStore;
-            _mediaProxyBaseUrl = (store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl))
+            var hubMediaProxy = store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl);
+            _mediaProxyBaseUrl = hubMediaProxy
                 ? store.EffectiveMediaProxyUrl
                 : prefs?.MediaTranscodeProxyUrl;
+            _isHubMediaAuthEnabled = hubMediaProxy;
+            _hubMediaAccessToken = hubMediaProxy ? store.ActiveProfile?.AccessToken : null;
             InputBox.EnterToSend = prefs == null || prefs.EnterToSend;
 
             if (UwpAppServices.Current?.SessionStore != null)
@@ -498,39 +504,38 @@ namespace Anna.UWP.Views
             {
                 return rawUrl;
             }
-            if (Uri.TryCreate(_mediaProxyBaseUrl, UriKind.Absolute, out var proxyBaseUri) &&
-                Uri.TryCreate(rawUrl, UriKind.Absolute, out var rawUri) &&
-                string.Equals(rawUri.Host, proxyBaseUri.Host, StringComparison.OrdinalIgnoreCase) &&
-                rawUri.AbsolutePath.StartsWith("/media/", StringComparison.OrdinalIgnoreCase) &&
-                !rawUri.AbsolutePath.StartsWith("/media/proxy/", StringComparison.OrdinalIgnoreCase))
-            {
-                return rawUrl;
-            }
-            var sb = new System.Text.StringBuilder();
-            sb.Append(_mediaProxyBaseUrl.TrimEnd('/'));
-            sb.Append('/');
-            sb.Append(kind);
-            sb.Append("?url=");
-            sb.Append(Uri.EscapeDataString(rawUrl));
 
+            string chatId = null;
+            string messageId = null;
             if (_vm != null && msg != null && !string.IsNullOrEmpty(msg.MessageId) &&
                 !msg.MessageId.StartsWith("local_", StringComparison.Ordinal) &&
                 !msg.MessageId.StartsWith("inline_", StringComparison.Ordinal))
             {
-                if (!string.IsNullOrEmpty(_vm.Conversation.PeerId))
-                {
-                    sb.Append("&chat_id=");
-                    sb.Append(Uri.EscapeDataString(_vm.Conversation.PeerId));
-                }
-                sb.Append("&msg_id=");
-                sb.Append(Uri.EscapeDataString(msg.MessageId));
+                chatId = _vm.Conversation.PeerId;
+                messageId = msg.MessageId;
             }
-            if (!string.IsNullOrWhiteSpace(fileId))
+
+            // In Hub mode the proxy is on the Hub origin and itself requires the Hub user token
+            // (access_token), while the original raw URL - including its per-file HMAC "token" -
+            // is passed through percent-encoded inside url=. Prefer the live profile token so a
+            // re-authenticated session never uses a stale credential.
+            var hubToken = _hubMediaAccessToken;
+            if (_isHubMediaAuthEnabled)
             {
-                sb.Append("&file_id=");
-                sb.Append(Uri.EscapeDataString(fileId));
+                var liveToken = UwpAppServices.Current?.SessionStore?.ActiveProfile?.AccessToken;
+                if (!string.IsNullOrEmpty(liveToken)) hubToken = liveToken;
             }
-            return sb.ToString();
+
+            return HubMediaUrlBuilder.RewriteMediaProxyUrl(
+                _mediaProxyBaseUrl,
+                kind,
+                rawUrl,
+                _isHubMediaAuthEnabled,
+                _mediaProxyBaseUrl,
+                hubToken,
+                chatId,
+                messageId,
+                fileId);
         }
 
         private void RecordImageError(string key, string reason)
@@ -1741,9 +1746,12 @@ namespace Anna.UWP.Views
             {
                 _lowBandwidth = prefs.LowBandwidthMode;
                 var store = UwpAppServices.Current?.SessionStore;
-                _mediaProxyBaseUrl = (store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl))
+                var hubMediaProxy = store != null && store.IsHubMode && !string.IsNullOrEmpty(store.EffectiveMediaProxyUrl);
+                _mediaProxyBaseUrl = hubMediaProxy
                     ? store.EffectiveMediaProxyUrl
                     : prefs.MediaTranscodeProxyUrl;
+                _isHubMediaAuthEnabled = hubMediaProxy;
+                _hubMediaAccessToken = hubMediaProxy ? store.ActiveProfile?.AccessToken : null;
                 InputBox.EnterToSend = prefs.EnterToSend;
             });
         }

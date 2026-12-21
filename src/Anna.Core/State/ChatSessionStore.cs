@@ -756,6 +756,23 @@ namespace Anna.Core.State
             return backend.ResolveMediaUrlAsync(resourceId, cancellationToken);
         }
 
+        /// <summary>
+        /// Adds the AnnaHub user credential (<c>access_token</c>) to a same-origin Hub media URL
+        /// that may have come from persisted message history, a media cache or a segment that was
+        /// mapped before the token was available. Third-party hosts, non-media URLs and every
+        /// non-Hub backend are returned unchanged.
+        /// </summary>
+        public string EnsureMediaUrlAuth(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return url;
+            var backend = _backend;
+            if (backend is AnnaHubBackend hub)
+            {
+                return hub.EnsureMediaUrlAuth(url);
+            }
+            return url;
+        }
+
         public async Task<IList<string>> GetCustomStickersAsync(int count = 48, CancellationToken cancellationToken = default(CancellationToken))
         {
             var backend = _backend;

@@ -98,7 +98,7 @@ namespace Anna.Core.Tests
                 Assert.Single(backend.ActivePlatforms);
                 Assert.Single(chatsTask.Result);
                 Assert.Equal("teams", chatsTask.Result[0].PlatformCode);
-                Assert.Equal("http://127.0.0.1:9500/media/avatar1.png?token=secret-token&thumb=1&w=256", chatsTask.Result[0].AvatarUrl);
+                Assert.Equal("http://127.0.0.1:9500/media/avatar1.png?access_token=secret-token&thumb=1&w=256", chatsTask.Result[0].AvatarUrl);
             }
         }
 

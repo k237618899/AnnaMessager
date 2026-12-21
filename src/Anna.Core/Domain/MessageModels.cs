@@ -105,6 +105,9 @@ namespace Anna.Core.Domain
         public IList<UnifiedMessage> Messages { get; set; } = new List<UnifiedMessage>();
         public string NextCursor { get; set; }
         public bool HasMore { get; set; }
+        public bool Complete { get; set; } = true;
+        public bool Retryable { get; set; }
+        public string Error { get; set; }
     }
 
     public sealed class SendMessageResult

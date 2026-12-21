@@ -7,6 +7,7 @@
   - [x] 統一收件箱與動態平台篩選列（`All | QQ | Teams | WhatsApp | LINE`），並將篩選狀態持久化於 `ChatSessionStore`，從聊天室返回不再重置回 `All`。
   - [x] 修正 WhatsApp `@g.us` 群組識別、提高 Hub 初始最近會話載入上限至 200 筆、修正 Teams 發送 QQ 表情後因格式差異造成重複氣泡的問題。
   - [x] Hub 模式自動隱藏重複的 Teams Bridge 與獨立轉碼代理設定，並自動將媒體轉碼路由至 AnnaHub `/media/proxy`（支援本機 `/media/` 防套娃代理）。
+  - [x] Hub 媒體 URL 認證：所有同源 Hub `/media/`（含 `/media/proxy/` 外層）URL 會附帶 Hub 用戶 `access_token`，同時保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不附加 `access_token`。
 - [x] **WP10M 影片轉碼播放與 `rkey` 自動刷新**：移除會導致一般 MP4 卡住的 `RealTimePlayback="True"`、補齊 `MediaOpened`/`CurrentStateChanged` 狀態提示、新增 `RefreshVideoUrlAsync` 並於播放失敗時自動重取 `rkey` 重試。
 - [x] **Android 翻蓋機巢狀轉發與多媒體瀏覽升級**：`MessageAdapter` 支援顯示多張圖片縮圖（最多 6 張）與影音／檔案／嵌套轉發資訊卡片；轉發視窗改走遞迴解析並即時刷新標題，動作選單完整列出所有媒體項目。
 - [x] **核心協定與架構分離**：建立純 `Anna.Core`（`netstandard1.4` + `net10.0`），統一 OneBot v11 WS 與 Milky 抽象介面。
@@ -32,7 +33,7 @@
 
 ### 近期實機驗證與文件
 - [x] 在 **Android 實體翻蓋機**（Sharp AQUOS Keitai 3 / SH-02L）安裝 `com.annanext.flip-Signed.apk`，完成直向鎖定、D-Pad 與 `dp` 介面適配並補充去識別化截圖至 README。
-- [ ] 在 Lumia 950 XL (`v1.0.17.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
+- [ ] 在 Lumia 950 XL (`v1.0.18.0`) 上實測 A / B 兩種背景通知模式的實際續航與斷線自動恢復表現。
 
 ### 功能改進（計畫中）
 - [ ] **背景即時推送進階版（模式 C）**：研究將底層 WebSocket 改寫至 UWP `StreamSocket` + `ControlChannelTrigger`，嘗試在不依賴商店 WNS 的前提下於 WP10M 實現低耗電即時推送。
