@@ -53,11 +53,14 @@ namespace Anna.Android
         private global::Android.Media.MediaRecorder? _voiceRecorder;
         private string? _voiceFilePath;
         private AlertDialog? _voiceDialog;
+        private AlertDialog? _loadingDialog;
+        private AlertDialog? _imageConfirmDialog;
         private Handler? _voiceHandler;
         private Java.Lang.Runnable? _voiceTickRunnable;
-        private DateTime _voiceStartUtc;
+        private long _voiceStartElapsedMs;
         private bool _voiceIsRecording;
         private bool _voiceIsStopped;
+        private bool _voiceStopFailed;
         private int _voiceElapsedSec;
         private bool _voiceSending;
 
@@ -678,6 +681,8 @@ namespace Anna.Android
         protected override void OnDestroy()
         {
             CancelAndCleanupVoiceRecording();
+            DismissDialogSafely(ref _loadingDialog);
+            DismissDialogSafely(ref _imageConfirmDialog);
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.Messages.CollectionChanged -= OnMessagesChanged;
             _vm.HistoryPrepending -= OnHistoryPrepending;
@@ -861,6 +866,7 @@ namespace Anna.Android
 
         private void ShowVoiceRecorderDialog()
         {
+            if (IsFinishing || IsDestroyed) return;
             if (_voiceSending)
             {
                 Toast.MakeText(this, "語音發送中，請稍候", ToastLength.Short)?.Show();
@@ -908,9 +914,10 @@ namespace Anna.Android
 
             _voiceRecorder = recorder;
             _voiceFilePath = filePath;
-            _voiceStartUtc = DateTime.UtcNow;
+            _voiceStartElapsedMs = SystemClock.ElapsedRealtime();
             _voiceIsRecording = true;
             _voiceIsStopped = false;
+            _voiceStopFailed = false;
             _voiceElapsedSec = 0;
 
             var body = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -946,14 +953,24 @@ namespace Anna.Android
                 .SetPositiveButton("停止並發送", (_, __) =>
                 {
                     confirmedSend = true;
-                    StopVoiceRecorderSafely();
+                    var stoppedOk = StopVoiceRecorderSafely();
                     var sendPath = _voiceFilePath;
                     var elapsed = _voiceElapsedSec > 0
                         ? _voiceElapsedSec
-                        : (int)(DateTime.UtcNow - _voiceStartUtc).TotalSeconds;
+                        : (int)Math.Max(0, (SystemClock.ElapsedRealtime() - _voiceStartElapsedMs) / 1000L);
                     if (elapsed > MaxVoiceDurationSeconds) elapsed = MaxVoiceDurationSeconds;
                     _voiceFilePath = null;
                     _voiceDialog = null;
+
+                    if (!stoppedOk)
+                    {
+                        DeleteFileQuietly(sendPath);
+                        if (!IsFinishing && !IsDestroyed)
+                        {
+                            Toast.MakeText(this, "錄音時間過短或錄音失敗，已取消", ToastLength.Short)?.Show();
+                        }
+                        return;
+                    }
 
                     if (!string.IsNullOrEmpty(sendPath))
                     {
@@ -978,7 +995,7 @@ namespace Anna.Android
                 StopVoiceTimer();
                 if (!confirmedSend)
                 {
-                    StopVoiceRecorderSafely();
+                    _ = StopVoiceRecorderSafely();
                     DeleteFileQuietly(_voiceFilePath);
                     _voiceFilePath = null;
                 }
@@ -989,21 +1006,29 @@ namespace Anna.Android
             };
 
             _voiceDialog = dialog;
-            dialog.Show();
+            try
+            {
+                dialog.Show();
+            }
+            catch
+            {
+                CancelAndCleanupVoiceRecording();
+                return;
+            }
 
             _voiceHandler = new Handler(Looper.MainLooper!);
             _voiceTickRunnable = new Java.Lang.Runnable(() =>
             {
                 if (_voiceIsStopped || _voiceDialog == null) return;
 
-                var elapsed = (int)(DateTime.UtcNow - _voiceStartUtc).TotalSeconds;
+                var elapsed = (int)Math.Max(0, (SystemClock.ElapsedRealtime() - _voiceStartElapsedMs) / 1000L);
                 if (elapsed >= MaxVoiceDurationSeconds)
                 {
                     elapsed = MaxVoiceDurationSeconds;
                     _voiceElapsedSec = elapsed;
                     timerTv.Text = "01:00 / 01:00";
                     statusTv.Text = "已達 01:00 上限，請發送或取消";
-                    StopVoiceRecorderSafely();
+                    _ = StopVoiceRecorderSafely();
                     return;
                 }
 
@@ -1019,23 +1044,43 @@ namespace Anna.Android
             _voiceSending = true;
             try
             {
-                var bytes = await System.Threading.Tasks.Task.Run(() =>
-                    System.IO.File.Exists(filePath) ? System.IO.File.ReadAllBytes(filePath) : Array.Empty<byte>());
-
-                if (bytes.Length == 0 || (durationSec < 1 && bytes.Length < 512))
+                var base64 = await System.Threading.Tasks.Task.Run(() =>
                 {
-                    Toast.MakeText(this, "錄音時間過短，已取消發送", ToastLength.Short)?.Show();
+                    if (!System.IO.File.Exists(filePath)) return string.Empty;
+                    var bytes = System.IO.File.ReadAllBytes(filePath);
+                    if (bytes.Length == 0 || (durationSec < 1 && bytes.Length < 512)) return string.Empty;
+                    return Convert.ToBase64String(bytes);
+                });
+
+                if (string.IsNullOrEmpty(base64))
+                {
+                    if (!IsFinishing && !IsDestroyed)
+                    {
+                        Toast.MakeText(this, "錄音時間過短，已取消發送", ToastLength.Short)?.Show();
+                    }
                     return;
                 }
 
                 var sendDuration = durationSec >= 1 ? durationSec : 1;
-                Toast.MakeText(this, "正在發送語音...", ToastLength.Short)?.Show();
-                await _vm.SendVoiceAsync(Convert.ToBase64String(bytes), sendDuration);
-                RunOnUiThread(() => ScrollToBottom());
+                if (!IsFinishing && !IsDestroyed)
+                {
+                    Toast.MakeText(this, "正在發送語音...", ToastLength.Short)?.Show();
+                }
+                await _vm.SendVoiceAsync(base64, sendDuration);
+                if (!IsFinishing && !IsDestroyed)
+                {
+                    RunOnUiThread(() =>
+                    {
+                        if (!IsFinishing && !IsDestroyed) ScrollToBottom();
+                    });
+                }
             }
             catch (Exception ex)
             {
-                Toast.MakeText(this, $"語音發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+                if (!IsFinishing && !IsDestroyed)
+                {
+                    Toast.MakeText(this, $"語音發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+                }
             }
             finally
             {
@@ -1056,7 +1101,7 @@ namespace Anna.Android
             _voiceHandler = null;
         }
 
-        private void StopVoiceRecorderSafely()
+        private bool StopVoiceRecorderSafely()
         {
             StopVoiceTimer();
             var rec = _voiceRecorder;
@@ -1065,40 +1110,56 @@ namespace Anna.Android
             _voiceIsRecording = false;
             _voiceIsStopped = true;
 
-            if (rec == null) return;
+            if (rec == null) return !_voiceStopFailed;
 
+            var ok = true;
             if (wasRecording)
             {
                 try { rec.Stop(); }
-                catch (Java.Lang.IllegalStateException) { }
-                catch (Java.Lang.RuntimeException) { }
-                catch (Exception) { }
+                catch (Java.Lang.IllegalStateException) { ok = false; }
+                catch (Java.Lang.RuntimeException) { ok = false; }
+                catch (Exception) { ok = false; }
+            }
+            if (!ok)
+            {
+                _voiceStopFailed = true;
             }
             try { rec.Release(); } catch (Exception) { }
             try { rec.Dispose(); } catch (Exception) { }
+            return ok;
         }
 
         private void CancelAndCleanupVoiceRecording()
         {
-            StopVoiceRecorderSafely();
+            _ = StopVoiceRecorderSafely();
             var path = _voiceFilePath;
             _voiceFilePath = null;
             DeleteFileQuietly(path);
 
-            var dlg = _voiceDialog;
-            _voiceDialog = null;
-            if (dlg != null)
+            DismissDialogSafely(ref _voiceDialog);
+        }
+
+        private static void DismissDialogSafely(ref AlertDialog? dialog)
+        {
+            var dlg = dialog;
+            dialog = null;
+            if (dlg == null) return;
+            try
             {
-                try
-                {
-                    if (dlg.IsShowing) dlg.Dismiss();
-                }
-                catch { }
+                if (dlg.IsShowing) dlg.Dismiss();
             }
+            catch { }
         }
 
         private void ProcessAndConfirmImage(global::Android.Net.Uri? uri, string? tempFilePath)
         {
+            if (IsFinishing || IsDestroyed)
+            {
+                DeleteFileQuietly(tempFilePath);
+                return;
+            }
+
+            DismissDialogSafely(ref _loadingDialog);
             var loadingMsg = new TextView(this) { Text = "處理圖片中..." };
             loadingMsg.SetPadding(Dp(16), Dp(12), Dp(16), Dp(12));
             loadingMsg.SetTextSize(ComplexUnitType.Dip, 14f);
@@ -1106,7 +1167,17 @@ namespace Anna.Android
                 .SetView(loadingMsg)!
                 .SetCancelable(false)!
                 .Create()!;
-            loadingDialog.Show();
+            _loadingDialog = loadingDialog;
+            try
+            {
+                loadingDialog.Show();
+            }
+            catch
+            {
+                if (ReferenceEquals(_loadingDialog, loadingDialog)) _loadingDialog = null;
+                DeleteFileQuietly(tempFilePath);
+                return;
+            }
 
             _ = System.Threading.Tasks.Task.Run(() =>
             {
@@ -1119,21 +1190,35 @@ namespace Anna.Android
                         : (!string.IsNullOrEmpty(tempFilePath)
                             ? ImageSendHelper.CompressImage(tempFilePath, _lowBandwidth)
                             : null);
-                    if (jpegBytes != null && jpegBytes.Length > 0)
-                    {
-                        previewBmp = ImageSendHelper.DecodePreviewBitmap(jpegBytes, 480);
-                    }
                 }
                 catch
                 {
                     jpegBytes = null;
-                    if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
-                    previewBmp = null;
+                }
+
+                if (jpegBytes != null && jpegBytes.Length > 0)
+                {
+                    try
+                    {
+                        previewBmp = ImageSendHelper.DecodePreviewBitmap(jpegBytes, 480);
+                    }
+                    catch
+                    {
+                        if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                        previewBmp = null;
+                    }
                 }
 
                 RunOnUiThread(() =>
                 {
-                    try { if (loadingDialog.IsShowing) loadingDialog.Dismiss(); } catch { }
+                    if (ReferenceEquals(_loadingDialog, loadingDialog))
+                    {
+                        DismissDialogSafely(ref _loadingDialog);
+                    }
+                    else
+                    {
+                        try { if (loadingDialog.IsShowing) loadingDialog.Dismiss(); } catch { }
+                    }
 
                     if (IsFinishing || IsDestroyed)
                     {
@@ -1157,6 +1242,15 @@ namespace Anna.Android
 
         private void ShowImageConfirmDialog(byte[] jpegBytes, Bitmap? previewBmp, string? tempFilePath)
         {
+            if (IsFinishing || IsDestroyed)
+            {
+                if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                DeleteFileQuietly(tempFilePath);
+                return;
+            }
+
+            DismissDialogSafely(ref _imageConfirmDialog);
+
             var container = new LinearLayout(this) { Orientation = Orientation.Vertical };
             container.SetGravity(GravityFlags.CenterHorizontal);
             container.SetPadding(Dp(12), Dp(10), Dp(12), Dp(6));
@@ -1196,13 +1290,26 @@ namespace Anna.Android
                 {
                     try
                     {
-                        Toast.MakeText(this, "正在發送圖片...", ToastLength.Short)?.Show();
-                        await _vm.SendImageAsync(Convert.ToBase64String(jpegBytes));
-                        RunOnUiThread(() => ScrollToBottom());
+                        if (!IsFinishing && !IsDestroyed)
+                        {
+                            Toast.MakeText(this, "正在發送圖片...", ToastLength.Short)?.Show();
+                        }
+                        var base64 = await System.Threading.Tasks.Task.Run(() => Convert.ToBase64String(jpegBytes));
+                        await _vm.SendImageAsync(base64);
+                        if (!IsFinishing && !IsDestroyed)
+                        {
+                            RunOnUiThread(() =>
+                            {
+                                if (!IsFinishing && !IsDestroyed) ScrollToBottom();
+                            });
+                        }
                     }
                     catch (Exception ex)
                     {
-                        Toast.MakeText(this, $"圖片發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+                        if (!IsFinishing && !IsDestroyed)
+                        {
+                            Toast.MakeText(this, $"圖片發送失敗: {ex.Message}", ToastLength.Short)?.Show();
+                        }
                     }
                     finally
                     {
@@ -1217,6 +1324,10 @@ namespace Anna.Android
 
             dialog.DismissEvent += (_, __) =>
             {
+                if (ReferenceEquals(_imageConfirmDialog, dialog))
+                {
+                    _imageConfirmDialog = null;
+                }
                 previewImg.SetImageDrawable(null);
                 if (previewBmp != null && !previewBmp.IsRecycled)
                 {
@@ -1225,7 +1336,18 @@ namespace Anna.Android
                 DeleteFileQuietly(tempFilePath);
             };
 
-            dialog.Show();
+            _imageConfirmDialog = dialog;
+            try
+            {
+                dialog.Show();
+            }
+            catch
+            {
+                if (ReferenceEquals(_imageConfirmDialog, dialog)) _imageConfirmDialog = null;
+                previewImg.SetImageDrawable(null);
+                if (previewBmp != null && !previewBmp.IsRecycled) previewBmp.Recycle();
+                DeleteFileQuietly(tempFilePath);
+            }
         }
 
         private static void DeleteFileQuietly(string? path)

@@ -45,12 +45,22 @@ namespace Anna.Core.Abstractions
     public sealed class DefaultHttpTransport : IHttpTransport
     {
         private readonly HttpClient _client;
+        private readonly HttpClient _noRedirectClient;
         private readonly bool _ownsClient;
 
         public DefaultHttpTransport(HttpClient client = null)
         {
             _ownsClient = client == null;
-            _client = client ?? new HttpClient();
+            if (_ownsClient)
+            {
+                _client = new HttpClient();
+                _noRedirectClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            }
+            else
+            {
+                _client = client;
+                _noRedirectClient = client;
+            }
         }
 
         public async Task<HttpResponseData> PostJsonAsync(
@@ -102,7 +112,7 @@ namespace Anna.Core.Abstractions
                 }
                 request.Content = content;
 
-                using (var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false))
+                using (var response = await _noRedirectClient.SendAsync(request, cancellationToken).ConfigureAwait(false))
                 {
                     var respBody = response.Content != null
                         ? await response.Content.ReadAsStringAsync().ConfigureAwait(false)
@@ -156,6 +166,7 @@ namespace Anna.Core.Abstractions
         {
             if (_ownsClient)
             {
+                _noRedirectClient.Dispose();
                 _client.Dispose();
             }
         }

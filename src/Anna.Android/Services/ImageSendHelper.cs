@@ -53,12 +53,22 @@ namespace Anna.Android.Services
                 }
             }
 
-            // 3. Decode subsampled bitmap with OOM fallback.
-            var inSampleSize = CalculateInSampleSize(bounds.OutWidth, bounds.OutHeight, maxEdge);
-            Bitmap? decoded = DecodeUriWithFallback(resolver, uri, inSampleSize);
-            if (decoded == null) return null;
-
-            return TransformAndCompress(decoded, exifOrientation, maxEdge, quality);
+            // 3. Decode subsampled bitmap, transform, and compress with OOM fallback.
+            var sample = CalculateInSampleSize(bounds.OutWidth, bounds.OutHeight, maxEdge);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                Bitmap? decoded = DecodeUriWithFallback(resolver, uri, ref sample, forceRgb565: attempt > 0);
+                if (decoded == null) return null;
+                try
+                {
+                    return TransformAndCompress(decoded, exifOrientation, maxEdge, quality);
+                }
+                catch (Java.Lang.OutOfMemoryError)
+                {
+                    sample *= 2;
+                }
+            }
+            return null;
         }
 
         public static byte[]? CompressImage(string filePath, bool lowBandwidth)
@@ -87,12 +97,22 @@ namespace Anna.Android.Services
                 exifOrientation = Orientation.Normal;
             }
 
-            // 3. Decode subsampled bitmap with OOM fallback.
-            var inSampleSize = CalculateInSampleSize(bounds.OutWidth, bounds.OutHeight, maxEdge);
-            Bitmap? decoded = DecodeFileWithFallback(filePath, inSampleSize);
-            if (decoded == null) return null;
-
-            return TransformAndCompress(decoded, exifOrientation, maxEdge, quality);
+            // 3. Decode subsampled bitmap, transform, and compress with OOM fallback.
+            var sample = CalculateInSampleSize(bounds.OutWidth, bounds.OutHeight, maxEdge);
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                Bitmap? decoded = DecodeFileWithFallback(filePath, ref sample, forceRgb565: attempt > 0);
+                if (decoded == null) return null;
+                try
+                {
+                    return TransformAndCompress(decoded, exifOrientation, maxEdge, quality);
+                }
+                catch (Java.Lang.OutOfMemoryError)
+                {
+                    sample *= 2;
+                }
+            }
+            return null;
         }
 
         public static Bitmap? DecodePreviewBitmap(byte[]? jpegBytes, int maxDimensionPx = 480)
@@ -112,9 +132,9 @@ namespace Anna.Android.Services
             return BitmapFactory.DecodeByteArray(jpegBytes, 0, jpegBytes.Length, opts);
         }
 
-        private static Bitmap? DecodeUriWithFallback(ContentResolver resolver, global::Android.Net.Uri uri, int initialSampleSize)
+        private static Bitmap? DecodeUriWithFallback(ContentResolver resolver, global::Android.Net.Uri uri, ref int sample, bool forceRgb565)
         {
-            var sample = Math.Max(1, initialSampleSize);
+            sample = Math.Max(1, sample);
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 try
@@ -122,12 +142,11 @@ namespace Anna.Android.Services
                     var opts = new BitmapFactory.Options
                     {
                         InSampleSize = sample,
-                        InPreferredConfig = attempt == 0 ? Bitmap.Config.Argb8888 : Bitmap.Config.Rgb565
+                        InPreferredConfig = (forceRgb565 || attempt > 0) ? Bitmap.Config.Rgb565 : Bitmap.Config.Argb8888
                     };
                     using var stream = resolver.OpenInputStream(uri);
                     if (stream == null) return null;
-                    var bmp = BitmapFactory.DecodeStream(stream, null, opts);
-                    if (bmp != null) return bmp;
+                    return BitmapFactory.DecodeStream(stream, null, opts);
                 }
                 catch (Java.Lang.OutOfMemoryError)
                 {
@@ -137,9 +156,9 @@ namespace Anna.Android.Services
             return null;
         }
 
-        private static Bitmap? DecodeFileWithFallback(string filePath, int initialSampleSize)
+        private static Bitmap? DecodeFileWithFallback(string filePath, ref int sample, bool forceRgb565)
         {
-            var sample = Math.Max(1, initialSampleSize);
+            sample = Math.Max(1, sample);
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 try
@@ -147,10 +166,9 @@ namespace Anna.Android.Services
                     var opts = new BitmapFactory.Options
                     {
                         InSampleSize = sample,
-                        InPreferredConfig = attempt == 0 ? Bitmap.Config.Argb8888 : Bitmap.Config.Rgb565
+                        InPreferredConfig = (forceRgb565 || attempt > 0) ? Bitmap.Config.Rgb565 : Bitmap.Config.Argb8888
                     };
-                    var bmp = BitmapFactory.DecodeFile(filePath, opts);
-                    if (bmp != null) return bmp;
+                    return BitmapFactory.DecodeFile(filePath, opts);
                 }
                 catch (Java.Lang.OutOfMemoryError)
                 {
@@ -162,50 +180,28 @@ namespace Anna.Android.Services
 
         private static byte[]? TransformAndCompress(Bitmap decoded, Orientation exifOrientation, int maxEdge, int quality)
         {
-            Bitmap? rotated = null;
+            Bitmap? transformed = null;
             Bitmap? finalBmp = null;
             try
             {
-                var working = decoded;
-
-                // Apply EXIF rotation / flip if needed.
-                var rotMatrix = BuildExifMatrix(exifOrientation);
-                if (rotMatrix != null)
+                using var matrix = BuildExifAndScaleMatrix(exifOrientation, decoded.Width, decoded.Height, maxEdge);
+                if (matrix != null)
                 {
-                    rotated = Bitmap.CreateBitmap(decoded, 0, 0, decoded.Width, decoded.Height, rotMatrix, true);
-                    rotMatrix.Dispose();
-                    if (rotated != null && !ReferenceEquals(rotated, decoded))
+                    transformed = Bitmap.CreateBitmap(decoded, 0, 0, decoded.Width, decoded.Height, matrix, true);
+                    if (transformed != null && !ReferenceEquals(transformed, decoded))
                     {
                         decoded.Recycle();
-                        working = rotated;
+                        finalBmp = transformed;
                     }
                     else
                     {
-                        rotated = null;
-                    }
-                }
-
-                // Scale longest edge down to <= maxEdge (never upscale).
-                var longest = Math.Max(working.Width, working.Height);
-                if (longest > maxEdge && maxEdge > 0)
-                {
-                    var scale = (float)maxEdge / longest;
-                    var targetW = Math.Max(1, (int)Math.Round(working.Width * scale));
-                    var targetH = Math.Max(1, (int)Math.Round(working.Height * scale));
-                    var scaled = Bitmap.CreateScaledBitmap(working, targetW, targetH, true);
-                    if (scaled != null && !ReferenceEquals(scaled, working))
-                    {
-                        finalBmp = scaled;
-                        if (!working.IsRecycled) working.Recycle();
-                    }
-                    else
-                    {
-                        finalBmp = working;
+                        transformed = null;
+                        finalBmp = decoded;
                     }
                 }
                 else
                 {
-                    finalBmp = working;
+                    finalBmp = decoded;
                 }
 
                 using var ms = new MemoryStream();
@@ -215,7 +211,7 @@ namespace Anna.Android.Services
             finally
             {
                 if (finalBmp != null && !finalBmp.IsRecycled) finalBmp.Recycle();
-                if (rotated != null && !rotated.IsRecycled) rotated.Recycle();
+                if (transformed != null && !transformed.IsRecycled) transformed.Recycle();
                 if (!decoded.IsRecycled) decoded.Recycle();
             }
         }
@@ -234,39 +230,77 @@ namespace Anna.Android.Services
             return inSampleSize;
         }
 
-        private static Matrix? BuildExifMatrix(Orientation orientation)
+        private static Matrix? BuildExifAndScaleMatrix(Orientation orientation, int srcWidth, int srcHeight, int maxEdge)
         {
+            bool hasExif = false;
             var matrix = new Matrix();
+            bool swapsDimensions = false;
+
             switch (orientation)
             {
                 case Orientation.FlipHorizontal:
                     matrix.SetScale(-1f, 1f);
-                    return matrix;
+                    hasExif = true;
+                    break;
                 case Orientation.Rotate180:
                     matrix.SetRotate(180f);
-                    return matrix;
+                    hasExif = true;
+                    break;
                 case Orientation.FlipVertical:
                     matrix.SetRotate(180f);
                     matrix.PostScale(-1f, 1f);
-                    return matrix;
+                    hasExif = true;
+                    break;
                 case Orientation.Transpose:
                     matrix.SetRotate(90f);
                     matrix.PostScale(-1f, 1f);
-                    return matrix;
+                    hasExif = true;
+                    swapsDimensions = true;
+                    break;
                 case Orientation.Rotate90:
                     matrix.SetRotate(90f);
-                    return matrix;
+                    hasExif = true;
+                    swapsDimensions = true;
+                    break;
                 case Orientation.Transverse:
                     matrix.SetRotate(-90f);
                     matrix.PostScale(-1f, 1f);
-                    return matrix;
+                    hasExif = true;
+                    swapsDimensions = true;
+                    break;
                 case Orientation.Rotate270:
                     matrix.SetRotate(-90f);
-                    return matrix;
-                default:
-                    matrix.Dispose();
-                    return null;
+                    hasExif = true;
+                    swapsDimensions = true;
+                    break;
             }
+
+            var orientedW = swapsDimensions ? srcHeight : srcWidth;
+            var orientedH = swapsDimensions ? srcWidth : srcHeight;
+            var longest = Math.Max(orientedW, orientedH);
+            bool needsScale = longest > maxEdge && maxEdge > 0;
+
+            if (needsScale)
+            {
+                var scale = (float)maxEdge / longest;
+                if (hasExif)
+                {
+                    matrix.PostScale(scale, scale);
+                }
+                else
+                {
+                    matrix.SetScale(scale, scale);
+                }
+                return matrix;
+            }
+
+            if (hasExif)
+            {
+                return matrix;
+            }
+
+            matrix.Dispose();
+            return null;
         }
     }
 }

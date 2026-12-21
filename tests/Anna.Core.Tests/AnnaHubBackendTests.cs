@@ -5,6 +5,7 @@ using Anna.Core.Abstractions;
 using Anna.Core.Backends.AnnaHub;
 using Anna.Core.Backends.Common;
 using Anna.Core.Domain;
+using Anna.Core.State;
 using Anna.Core.Tests.Fakes;
 using AnnaHub.Contracts;
 using Newtonsoft.Json.Linq;
@@ -356,6 +357,196 @@ namespace Anna.Core.Tests
 
                 var list = await backend.GetRecentConversationsByPlatformAsync("all", null, 20);
                 Assert.Empty(list);
+            }
+        }
+
+        [Fact]
+        public async Task ChatSessionStore_SendMessageAsync_MarksOptimisticFailed_WhenUploadThrows()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                var id = req["id"]?.ToString();
+                var action = req["action"]?.ToString();
+                if (action == "hub.platforms")
+                {
+                    return new JObject { ["id"] = id, ["ok"] = true, ["data"] = new JArray() }.ToString();
+                }
+                if (action == "chat.list" || action == "contact.list" || action == "group.list")
+                {
+                    return new JObject { ["id"] = id, ["ok"] = true, ["data"] = new JArray() }.ToString();
+                }
+                return new JObject { ["id"] = id, ["ok"] = true, ["data"] = new JObject() }.ToString();
+            };
+            var http = new FakeHttpTransport
+            {
+                PostBytesHandler = (_, __, ___, ____) => new HttpResponseData
+                {
+                    StatusCode = 503,
+                    Body = "{\"error\":\"gateway unavailable\"}"
+                }
+            };
+
+            var backendFactory = new ChatBackendFactory(wsFactory, http);
+            using (var store = new ChatSessionStore(backendFactory))
+            {
+                await store.ConnectAndSyncAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws",
+                    AccessToken = "tok"
+                });
+
+                var conv = new ConversationKey(ConversationType.Private, "telegram:999");
+                var notifiedCount = 0;
+                UnifiedMessage? addedMsg = null;
+                store.MessageAdded += (_, m) =>
+                {
+                    addedMsg = m;
+                    m.PropertyChanged += (__, ___) => notifiedCount++;
+                };
+
+                var validPng = Convert.ToBase64String(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    store.SendMessageAsync(conv, new List<UnifiedSegment>
+                    {
+                        new ImageSegment { Base64Data = validPng }
+                    }));
+
+                Assert.NotNull(addedMsg);
+                Assert.Equal(MessageSendState.Failed, addedMsg!.SendState);
+                Assert.True(notifiedCount > 0);
+            }
+        }
+
+        [Theory]
+        [InlineData("{\"media_id\":123,\"url\":true}")]
+        [InlineData("{\"media_id\":{},\"url\":[]}")]
+        [InlineData("not-json{")]
+        [InlineData("")]
+        public async Task UploadBase64MediaAsync_RejectsInvalidOrNonStringResponse(string responseBody)
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            var http = new FakeHttpTransport
+            {
+                PostBytesHandler = (_, __, ___, ____) => new HttpResponseData
+                {
+                    StatusCode = 200,
+                    Body = responseBody
+                }
+            };
+
+            using (var backend = new AnnaHubBackend(wsFactory, http))
+            {
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                var validJpg = Convert.ToBase64String(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 });
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    backend.SendMessageAsync(
+                        new ConversationKey(ConversationType.Private, "line:u1"),
+                        new List<UnifiedSegment> { new ImageSegment { Base64Data = validJpg } }));
+            }
+        }
+
+        [Theory]
+        [InlineData(401, "{\"error\":\"unauthorized\"}")]
+        [InlineData(413, "{\"error\":\"payload too large\"}")]
+        [InlineData(503, "{\"error\":\"unavailable\"}")]
+        public async Task UploadBase64MediaAsync_RejectsHttpErrorStatuses(int statusCode, string responseBody)
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            var http = new FakeHttpTransport
+            {
+                PostBytesHandler = (_, __, ___, ____) => new HttpResponseData
+                {
+                    StatusCode = statusCode,
+                    Body = responseBody
+                }
+            };
+
+            using (var backend = new AnnaHubBackend(wsFactory, http))
+            {
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                var validJpg = Convert.ToBase64String(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 });
+                var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    backend.SendMessageAsync(
+                        new ConversationKey(ConversationType.Private, "line:u1"),
+                        new List<UnifiedSegment> { new ImageSegment { Base64Data = validJpg } }));
+
+                Assert.Contains($"HTTP {statusCode}", ex.Message);
+            }
+        }
+
+        [Fact]
+        public async Task UploadBase64MediaAsync_RejectsInvalidBase64()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            var http = new FakeHttpTransport();
+
+            using (var backend = new AnnaHubBackend(wsFactory, http))
+            {
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    backend.SendMessageAsync(
+                        new ConversationKey(ConversationType.Private, "line:u1"),
+                        new List<UnifiedSegment> { new ImageSegment { Base64Data = "%%%NOT-BASE64%%%" } }));
+
+                Assert.Empty(http.Requests);
+            }
+        }
+
+        [Fact]
+        public async Task IncomingEvents_HandleJValueData_WithoutThrowing()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            var msgReceivedCount = 0;
+            var recalledCount = 0;
+            var platformsChangedCount = 0;
+
+            using (var backend = new AnnaHubBackend(wsFactory))
+            {
+                backend.MessageReceived += (_, __) => msgReceivedCount++;
+                backend.MessageRecalled += (_, __) => recalledCount++;
+                backend.PlatformsChanged += (_, __) => platformsChangedCount++;
+
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                var events = new[] { "message.created", "message.recalled", "platform.status" };
+                var payloads = new JToken[] { JValue.CreateNull(), new JValue("bad"), new JValue(42) };
+                foreach (var evt in events)
+                {
+                    foreach (var data in payloads)
+                    {
+                        wsFactory.Latest.SimulateIncomingText(new JObject
+                        {
+                            ["event"] = evt,
+                            ["data"] = data
+                        }.ToString());
+                    }
+                }
+
+                Assert.Equal(0, msgReceivedCount);
+                Assert.Equal(0, recalledCount);
+                Assert.Equal(0, platformsChangedCount);
             }
         }
     }

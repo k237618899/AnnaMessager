@@ -18,6 +18,8 @@ namespace Anna.Core.Backends.AnnaHub
     /// </summary>
     public sealed class AnnaHubBackend : IChatBackend
     {
+        private static readonly TimeSpan MediaUploadTimeout = TimeSpan.FromSeconds(45);
+
         private readonly ReconnectingWebSocketRunner _runner;
         private readonly IHttpTransport _injectedHttp;
         private readonly object _httpLock = new object();
@@ -1035,8 +1037,13 @@ namespace Anna.Core.Backends.AnnaHub
 
             var uploadUri = new Uri(origin, "/media/client-upload");
             var http = GetHttpTransport();
-            var resp = await http.PostBytesAsync(uploadUri, bytes, detectedMime, headers, cancellationToken)
-                .ConfigureAwait(false);
+            HttpResponseData resp;
+            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                timeoutCts.CancelAfter(MediaUploadTimeout);
+                resp = await http.PostBytesAsync(uploadUri, bytes, detectedMime, headers, timeoutCts.Token)
+                    .ConfigureAwait(false);
+            }
 
             if (resp == null)
             {
@@ -1061,8 +1068,14 @@ namespace Anna.Core.Backends.AnnaHub
                 throw new InvalidOperationException("AnnaHub media upload returned invalid JSON.", ex);
             }
 
-            var mediaId = json?["media_id"]?.ToString();
-            var url = json?["url"]?.ToString();
+            var mediaIdToken = json?["media_id"];
+            var urlToken = json?["url"];
+            var mediaId = mediaIdToken != null && mediaIdToken.Type == JTokenType.String
+                ? mediaIdToken.Value<string>()
+                : null;
+            var url = urlToken != null && urlToken.Type == JTokenType.String
+                ? urlToken.Value<string>()
+                : null;
             if (string.IsNullOrEmpty(mediaId) && string.IsNullOrEmpty(url))
             {
                 throw new InvalidOperationException("AnnaHub media upload response did not include media_id or url.");

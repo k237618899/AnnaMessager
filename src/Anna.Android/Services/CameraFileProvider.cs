@@ -73,13 +73,16 @@ namespace Anna.Android.Services
                 throw new Java.IO.FileNotFoundException($"Invalid or disallowed URI: {uri}");
             }
 
-            var parent = file.ParentFile;
-            if (parent != null && !parent.Exists())
+            var pfdMode = ParseMode(mode);
+            if (pfdMode != ParcelFileMode.ReadOnly)
             {
-                parent.Mkdirs();
+                var parent = file.ParentFile;
+                if (parent != null && !parent.Exists())
+                {
+                    parent.Mkdirs();
+                }
             }
 
-            var pfdMode = ParseMode(mode);
             return ParcelFileDescriptor.Open(file, pfdMode);
         }
 
@@ -172,10 +175,18 @@ namespace Anna.Android.Services
             }
 
             var baseDir = GetCameraDirectory(ctx);
-            var canonicalBase = EnsureTrailingSeparator(baseDir.CanonicalPath);
-
-            var candidate = new Java.IO.File(baseDir, string.Join(System.IO.Path.DirectorySeparatorChar.ToString(), relParts));
-            var canonicalCandidate = candidate.CanonicalPath;
+            string canonicalBase;
+            string canonicalCandidate;
+            try
+            {
+                canonicalBase = EnsureTrailingSeparator(baseDir.CanonicalPath);
+                var candidate = new Java.IO.File(baseDir, string.Join(System.IO.Path.DirectorySeparatorChar.ToString(), relParts));
+                canonicalCandidate = candidate.CanonicalPath;
+            }
+            catch (Java.IO.IOException)
+            {
+                return null;
+            }
 
             if (!canonicalCandidate.StartsWith(canonicalBase, StringComparison.Ordinal))
             {
@@ -193,17 +204,23 @@ namespace Anna.Android.Services
 
         private static ParcelFileMode ParseMode(string? mode)
         {
-            if (string.Equals(mode, "r", StringComparison.Ordinal))
+            switch (mode)
             {
-                return ParcelFileMode.ReadOnly;
+                case "r":
+                    return ParcelFileMode.ReadOnly;
+                case "w":
+                    return ParcelFileMode.WriteOnly | ParcelFileMode.Create;
+                case "wt":
+                    return ParcelFileMode.WriteOnly | ParcelFileMode.Create | ParcelFileMode.Truncate;
+                case "wa":
+                    return ParcelFileMode.WriteOnly | ParcelFileMode.Create | ParcelFileMode.Append;
+                case "rw":
+                    return ParcelFileMode.ReadWrite | ParcelFileMode.Create;
+                case "rwt":
+                    return ParcelFileMode.ReadWrite | ParcelFileMode.Create | ParcelFileMode.Truncate;
+                default:
+                    throw new Java.Lang.IllegalArgumentException($"Invalid mode: {mode}");
             }
-
-            var flags = ParcelFileMode.ReadWrite | ParcelFileMode.Create;
-            if (!string.IsNullOrEmpty(mode) && mode.IndexOf('t') >= 0)
-            {
-                flags |= ParcelFileMode.Truncate;
-            }
-            return flags;
         }
     }
 }

@@ -605,10 +605,21 @@ namespace Anna.Core.State
             if (backend == null)
             {
                 optimistic.SendState = MessageSendState.Failed;
+                optimistic.NotifyUiRefreshed();
                 return optimistic;
             }
 
-            var result = await backend.SendMessageAsync(targetKey, segments, cancellationToken).ConfigureAwait(false);
+            SendMessageResult result;
+            try
+            {
+                result = await backend.SendMessageAsync(targetKey, segments, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                optimistic.SendState = MessageSendState.Failed;
+                optimistic.NotifyUiRefreshed();
+                throw;
+            }
             if (result.Success)
             {
                 var duplicateRemoved = false;
@@ -666,6 +677,7 @@ namespace Anna.Core.State
             else
             {
                 optimistic.SendState = MessageSendState.Failed;
+                optimistic.NotifyUiRefreshed();
             }
 
             return optimistic;
