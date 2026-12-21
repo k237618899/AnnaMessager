@@ -52,3 +52,4 @@
 - [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
 - [ ] **本機 x64 套件續作**：本次以相同簽章與新權杖部署到日常 Windows x64 環境；下一版可補上正式安裝器／受控簽章信任流程，以及 `Offline` 標題與綠點 `Connected` 副標並存時的視覺一致性。
+- [ ] **x64 圖片傳送 JSON 例外**：v1.0.19 實際使用時出現「傳送圖片失敗: Cannot access child value on Newtonsoft.Json.Linq.JValue.」；定位 `SendImageAsync`／圖片訊息酬載中把 `JValue` 當子物件讀取的路徑並補回歸測試。

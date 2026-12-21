@@ -44,14 +44,15 @@
 ### 已驗證
 - AnnaHub xUnit Release：34 passed / 0 failed（乾淨 artifacts 目錄）；Go wa-adapter 的 `go test -race ./...`、`go vet ./...` 與 Docker build 已在建置階段通過。
 - 遠端 compose：Hub health 200，WhatsApp sidecar 使用新映像重新認證並連上 Hub；`/internal/adapter` WebSocket 正常，媒體上傳帶 adapter token 成功。
-- Android 官方套件使用新客戶端權杖可顯示 `Connected` 且 QQ 群組計數／訊息即時更新；Wi-Fi 省電休眠會影響行動網路，使用時保持連線並在弱網等待重連。
-- Windows Phone：ARM 診斷版在同一裝置確認設定可讀、WebSocket 可登入並顯示 Connected；它的 App 內 RenderTargetBitmap 截圖用於交叉驗證 UI，不是最終正式版替證。正式版連線狀態以當次部署後 Log／UI 為準。
-- 本機 x64 Release（.NET Native）：實際啟動後成功讀取設定並寫入帳號目錄與 QQ 群組快取；免安裝鬆散註冊與正式 Release 是同一份編譯輸出。
+- Android v1.0.18 官方套件使用新客戶端權杖可顯示 `Connected` 且 QQ 群組計數／訊息即時更新；v1.0.19 已用同簽章 `adb install -r` 升級且保留本地快取。擷取更新後的畫面時兩台手機的 Wi-Fi 同時處於掃描／無預設網路狀態，因此不把 v1.0.19 的即時在線列為已驗證。Wi-Fi 省電休眠會影響行動網路，使用時保持連線並在弱網等待重連。
+- Windows Phone：v1.0.18 的 ARM 診斷版在同一裝置確認設定可讀、WebSocket 可登入並顯示 Connected；它的 App 內 RenderTargetBitmap 截圖用於交叉驗證 UI，不是最終正式版替證。v1.0.19 已用 `WinAppDeployCmd update` 安裝；更新後裝置的無線介面沒有 IPv4，故未取得正式版在線證據。
+- 本機 x64 Release（.NET Native）：實際啟動後成功讀取設定、登入並顯示 Connected，帳號目錄與 QQ 群組快取即時更新；免安裝鬆散註冊與正式 Release 是同一份編譯輸出。
 
 ### 尚未完成／注意
 - Android SH-02L 與 Lumia 950 XL 都是老舊硬體；Wi-Fi 弱訊或休眠會造成短暫離線，尤其 Lumia 的 Wi-Fi reconnect 會影響首次登入時機。部署前確認兩機有可上網路徑，不要用 `ping` 單一指標推斷。
 - Windows 10 Mobile 無公開 WDP 截圖端點；本輪曾用 App 自身渲染擷取，屬診斷版能力，正式版不附診斷碼。
 - x64 的共享 UI 在部分寬度曾見「Offline」與綠點「Connected」並存；不影響實際連線／同步，但列後續視覺一致工作。
+- x64 v1.0.19 在實際使用時，聊天畫面曾顯示「傳送圖片失敗: Cannot access child value on Newtonsoft.Json.Linq.JValue.」的錯誤提示。此輪已確認啟動、登入、目錄與文字訊息同步可用，但尚未定位或修復圖片傳送路徑的 JSON 型別假設，列為後續回歸優先項。
 - 未建立 GitHub Release、未公開發布簽章憑證以外的秘密。專案維持自簽開發部署；使用者的權杖只存在於其本機 env 與各端私有設定。
 
 ## 7. 驗收檢查清單（未來回歸）
@@ -61,4 +62,3 @@
 3. Android `dumpsys package com.annanext.flip` 的 versionName／versionCode 與 APK 一致，UI Connected 且收到新訊息。
 4. WP 套件版次遞增、App 登入後 Hub 有認證成功的 `/ws` 長連線，關閉 VPN 或重啟 App 可重連。
 5. x64 Release 進程路徑在 `bin\x64\Release\ilc\Anna.UWP.exe`，`Accounts\` 有新的目錄與訊息 JSON；不要只依賴空畫面或標籤。
-
