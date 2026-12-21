@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -87,6 +88,23 @@ namespace Anna.Android
             });
         }
 
+        private async Task SyncFromUiAsync()
+        {
+            try
+            {
+                // Network can come back long after the startup attempt. Give an offline
+                // Sync press a chance to reconnect, then refresh the directory normally.
+                await AndroidAppServices.Current.SessionStore.EnsureConnectedAfterResumeAsync();
+                await _vm.RefreshAllAsync();
+            }
+            catch (Exception ex)
+            {
+                // A status-key press must never tear down the Activity when the
+                // transport is still offline. Keep cached chats visible and retryable.
+                Log.Warn("AnnaNext", "Sync skipped while offline: " + ex.Message);
+            }
+        }
+
         private void BuildLayout()
         {
             var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -126,7 +144,7 @@ namespace Anna.Android
             header.AddView(titleCol);
             RefreshSelfAvatar();
 
-            var syncBtn = MakeHeaderButton("Sync", async () => await _vm.RefreshAllAsync());
+            var syncBtn = MakeHeaderButton("Sync", async () => await SyncFromUiAsync());
             var exitBtn = MakeHeaderButton("Exit", async () => await _vm.LogoutAsync());
             header.AddView(syncBtn);
             header.AddView(exitBtn);
@@ -514,7 +532,7 @@ namespace Anna.Android
                 .SetTitle("Menu")!
                 .SetItems(items, async (_, args) =>
                 {
-                    if (args.Which == 0) await _vm.RefreshAllAsync();
+                    if (args.Which == 0) await SyncFromUiAsync();
                     else if (args.Which == 1) await _vm.LogoutAsync();
                 })!
                 .Show();

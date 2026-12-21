@@ -45,6 +45,7 @@
 - AnnaHub xUnit Release：34 passed / 0 failed（乾淨 artifacts 目錄）；Go wa-adapter 的 `go test -race ./...`、`go vet ./...` 與 Docker build 已在建置階段通過。
 - 遠端 compose：Hub health 200，WhatsApp sidecar 使用新映像重新認證並連上 Hub；`/internal/adapter` WebSocket 正常，媒體上傳帶 adapter token 成功。
 - Android v1.0.18 官方套件使用新客戶端權杖可顯示 `Connected` 且 QQ 群組計數／訊息即時更新；v1.0.19 已用同簽章 `adb install -r` 升級且保留本地快取。擷取更新後的畫面時兩台手機的 Wi-Fi 同時處於掃描／無預設網路狀態，因此不把 v1.0.19 的即時在線列為已驗證。Wi-Fi 省電休眠會影響行動網路，使用時保持連線並在弱網等待重連。
+- Android v1.0.19 熱修補：實測發現舊連線失敗後按 `Sync` 只呼叫目錄刷新，離線時會因 `WebSocket is not connected.` 在主執行緒造成未處理例外而退出。現改由 Android Activity 的 `SyncFromUiAsync` 先呼叫既有的 `EnsureConnectedAfterResumeAsync` 再刷新，並捕捉仍離線時的例外、保留快取。熱修補 APK 已安裝於 SH-02L；在沒有預設網路的實機按 `Sync`，logcat 記錄 `Sync skipped while offline`、程序存活且快取畫面保留，沒有 `FATAL EXCEPTION`。此修補只改 Android UI；x64／WP 的 v1.0.19 套件早於此提交，之後重建才包含相同保護。
 - Windows Phone：v1.0.18 的 ARM 診斷版在同一裝置確認設定可讀、WebSocket 可登入並顯示 Connected；它的 App 內 RenderTargetBitmap 截圖用於交叉驗證 UI，不是最終正式版替證。v1.0.19 已用 `WinAppDeployCmd update` 安裝；更新後裝置的無線介面沒有 IPv4，故未取得正式版在線證據。
 - 本機 x64 Release（.NET Native）：實際啟動後成功讀取設定、登入並顯示 Connected，帳號目錄與 QQ 群組快取即時更新；免安裝鬆散註冊與正式 Release 是同一份編譯輸出。
 
