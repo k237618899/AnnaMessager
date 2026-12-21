@@ -6,8 +6,10 @@
   - [x] 單一 WebSocket 同時聚合 **QQ**、**Microsoft Teams** 與 **WhatsApp**（詳見獨立專案 [AnnaHub](https://github.com/k237618899/AnnaHub) 與 [設計規格書](docs/superpowers/specs/2026-12-18-annahub-multi-im-design.md)）。
   - [x] 統一收件箱與動態平台篩選列（`All | QQ | Teams | WhatsApp | LINE`），並將篩選狀態持久化於 `ChatSessionStore`，從聊天室返回不再重置回 `All`。
   - [x] 修正 WhatsApp `@g.us` 群組識別、提高 Hub 初始最近會話載入上限至 200 筆、修正 Teams 發送 QQ 表情後因格式差異造成重複氣泡的問題。
-  - [x] Hub 模式自動隱藏重複的 Teams Bridge 與獨立轉碼代理設定，並自動將媒體轉碼路由至 AnnaHub `/media/proxy`（支援本機 `/media/` 防套娃代理）。
-  - [x] Hub 媒體 URL 認證：所有同源 Hub `/media/`（含 `/media/proxy/` 外層）URL 會附帶 Hub 用戶 `access_token`，同時保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不附加 `access_token`。
+- [x] Hub 模式自動隱藏重複的 Teams Bridge 與獨立轉碼代理設定，並自動將媒體轉碼路由至 AnnaHub `/media/proxy`（支援本機 `/media/` 防套娃代理）。
+- [x] Hub 媒體 URL 認證：所有同源 Hub `/media/`（含 `/media/proxy/` 外層）URL 會附帶 Hub 用戶 `access_token`，同時保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不附加 `access_token`。
+- [x] **WhatsApp 舊歷史媒體與重試回饋（2026-12-21）**：Hub `media.resolve`／`file.resolve` 按需解析、歷史補拉 `complete/retryable/error` 狀態呈現、失敗可重試提示，以及 Avatar／媒體 URL 帶齊認證。舊歷史記憶體索引重啟後首次仍需重新同步。
+- [x] **x64 Release（.NET Native）修復**：`Default.rd.xml` 保留 `Newtonsoft.Json` 反射中繼資料，桌面 Release 不再在初始化 `JsonSerializerSettings` 時拋 `FieldAccessException` 而只能離線。
 - [x] **WP10M 影片轉碼播放與 `rkey` 自動刷新**：移除會導致一般 MP4 卡住的 `RealTimePlayback="True"`、補齊 `MediaOpened`/`CurrentStateChanged` 狀態提示、新增 `RefreshVideoUrlAsync` 並於播放失敗時自動重取 `rkey` 重試。
 - [x] **Android 翻蓋機巢狀轉發與多媒體瀏覽升級**：`MessageAdapter` 支援顯示多張圖片縮圖（最多 6 張）與影音／檔案／嵌套轉發資訊卡片；轉發視窗改走遞迴解析並即時刷新標題，動作選單完整列出所有媒體項目。
 - [x] **核心協定與架構分離**：建立純 `Anna.Core`（`netstandard1.4` + `net10.0`），統一 OneBot v11 WS 與 Milky 抽象介面。
@@ -49,3 +51,4 @@
   - [x] Phase 3：Go `whatsmeow` (WhatsApp) Sidecar 適配器（含 QR 掃碼、E2EE 媒體轉存、聯絡人去重與 `ON_DEMAND` 歷史補拉）。
 - [ ] **訊息搜尋與多帳號切換**：支援本地快取訊息關鍵字搜尋與登入頁快速切換多組伺服器設定檔。
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
+- [ ] **本機 x64 套件續作**：本次以相同簽章與新權杖部署到日常 Windows x64 環境；下一版可補上正式安裝器／受控簽章信任流程，以及 `Offline` 標題與綠點 `Connected` 副標並存時的視覺一致性。

@@ -2,5 +2,9 @@
   <Application>
     <Assembly Name="*Application*" Dynamic="Required All" />
     <Assembly Name="Anna.Core" Dynamic="Required All" />
+    <!-- Json.NET constructs serializers and contacts through reflection. Keep its
+         metadata in .NET Native so packed desktop/mobile builds do not fail with
+         FieldAccessException while initializing JsonSerializerSettings. -->
+    <Assembly Name="Newtonsoft.Json" Dynamic="Required All" />
   </Application>
 </Directives>

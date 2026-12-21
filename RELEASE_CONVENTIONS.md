@@ -22,6 +22,9 @@
 ## 3. 簽章與憑證
 - 所有 UWP 套件（ARM / x64 / x86）必須使用同一張簽章憑證簽署。
 - Release 必須同時附上 `.cer` 公鑰憑證，並在說明中附上 Windows 側載信任憑證的步驟。
+- **x64 Release 必須用 .NET Native 成品驗收**：確認 `Default.rd.xml` 保留 `Newtonsoft.Json`，實際啟動後能讀寫 `servers.json`／`preferences.json`、登入並產生帳號快取；不可只用 Debug 或離線畫面判定通過。
+- 部署時使用 `C:\Users\Lacrimosa\.anna-hub\remote-annahub.env` 的 `ANNAHUB_CLIENT_TOKEN` 配置各端，或在使用者監督下由 UI 輸入。權杖、Teams token 與密碼不得寫入提交、Release Notes、log 或截圖。
+- 同版重建的 WP 套件不能直接以 WinAppDeploy `update` 覆蓋不同內容；發布修復請遞增版次（目前 x64 修復版為 `v1.0.19`）。
 
 ## 4. Release Notes 發布方式
 - **禁止** 在 PowerShell 中直接透過 inline `--notes @" ... "@` 傳遞多行說明（容易被 shell 截斷為 `@`）。

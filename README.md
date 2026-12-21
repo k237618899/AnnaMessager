@@ -13,6 +13,8 @@
   - **AnnaHub 模式（`v1.0.18` 里程碑）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams 與 WhatsApp**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us` 識別、平台色塊首字母頭像與自動隱藏多餘的 Teams/轉碼設定。
   - 連接 AnnaHub 時，媒體轉碼會自動路由至 AnnaHub 內建的 `/media/proxy`（支援伺服器 NVIDIA `h264_nvenc` 硬體加速與 `rkey` 過期自動刷新），且對已位於 AnnaHub `/media/` 的本地圖片自動避免重複套娃代理。
   - AnnaHub `/media/{id}` 與 `/media/proxy/{kind}` 需要 Hub 用戶認證：客戶端僅對同源 Hub 媒體 URL（含 proxy 外層）附加 `access_token`，並原樣保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不會收到 `access_token`。
+  - **歷史媒體補拉與重試（v1.0.19）**：WhatsApp 舊歷史圖片／影片於點開時經 `media.resolve`／`file.resolve` 向 sidecar 補抓解密；`complete`／`retryable`／`error` 狀態與重試 UI 區分成功、可重試及永久錯誤。
+  - **x64 Release 已可實際使用（v1.0.19）**：.NET Native 保留 Json.NET 反射中繼資料，修復桌面 Release 啟動時的 `FieldAccessException`；Release 套件可載入快取並登入 AnnaHub。
 - **低記憶體 UWP / Windows 10 Mobile 介面（`Anna.UWP`）**：
   - 單視窗響應式雙欄／窄螢幕自動切換、狀態欄主題色一致性、硬體返回鍵層級返回（預覽圖 → 轉發詳情 → 聊天列表）。
   - 圖片氣泡強制 `DecodePixelWidth = 240` 與 80 張 `WeakReference` 圖片快取上限，並支援點擊重試、`get_msg` / `get_image` URL 重新刷新與錯誤診斷彈窗。
@@ -57,6 +59,7 @@ AnnaMessagerNext/
 │   └── teams-bridge/             # Power Automate + OneDrive Microsoft Teams 橋接服務
 └── docs/
     ├── BUILD_AND_DEPLOY.md       # 建置、簽署與實機部署指南
+    ├── IMPROVEMENTS-2026-12-21.md # 本次媒體安全／WhatsApp／桌面 Release 改進說明
     └── screenshots/              # README 展示截圖
 ```
 
