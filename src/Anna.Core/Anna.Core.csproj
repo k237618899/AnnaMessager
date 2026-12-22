@@ -14,7 +14,7 @@
     <LangVersion>7.3</LangVersion>
     <RootNamespace>Anna.Core</RootNamespace>
     <AssemblyName>Anna.Core</AssemblyName>
-    <Version>1.0.25</Version>
+    <Version>1.0.26</Version>
     <ImplicitUsings>disable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <!-- Windows 10 Mobile 1709 (UWP 15063) requires netstandard1.4; suppress NETSDK1215 deprecation warning -->

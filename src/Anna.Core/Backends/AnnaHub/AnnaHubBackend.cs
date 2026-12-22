@@ -564,6 +564,10 @@ namespace Anna.Core.Backends.AnnaHub
                 {
                     platform = HubPlatforms.WhatsApp;
                 }
+                else if (resourceId.StartsWith("tg:", StringComparison.OrdinalIgnoreCase))
+                {
+                    platform = HubPlatforms.Telegram;
+                }
 
                 var parameters = new JObject { ["resource_id"] = resourceId };
                 var resp = await InvokeAsync("media.resolve", platform, parameters, cancellationToken).ConfigureAwait(false);
