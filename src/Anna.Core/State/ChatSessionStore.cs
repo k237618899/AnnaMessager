@@ -469,6 +469,11 @@ namespace Anna.Core.State
                     {
                         conv.Title = resolved;
                     }
+                    var resolvedAvatar = ResolveAvatarUrlLocked(conv.Key);
+                    if (!string.IsNullOrEmpty(resolvedAvatar))
+                    {
+                        conv.AvatarUrl = resolvedAvatar;
+                    }
                 }
             }
 
@@ -508,6 +513,21 @@ namespace Anna.Core.State
                     if (_conversations.TryGetValue(item.Key, out var existing))
                     {
                         existing.Title = string.IsNullOrEmpty(item.Title) ? existing.Title : item.Title;
+                        if (!string.IsNullOrEmpty(item.AvatarUrl))
+                        {
+                            existing.AvatarUrl = item.AvatarUrl;
+                        }
+                        else if (string.IsNullOrEmpty(existing.AvatarUrl))
+                        {
+                            var dirAvatar = ResolveAvatarUrlLocked(item.Key);
+                            if (!string.IsNullOrEmpty(dirAvatar)) existing.AvatarUrl = dirAvatar;
+                        }
+                        if (string.IsNullOrEmpty(existing.PlatformCode))
+                        {
+                            existing.PlatformCode = !string.IsNullOrEmpty(item.PlatformCode)
+                                ? item.PlatformCode
+                                : ExtractPlatformCode(item.Key.PeerId);
+                        }
                         if (item.LastMessageTime >= existing.LastMessageTime)
                         {
                             existing.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(item.LastMessagePreview);
@@ -520,6 +540,11 @@ namespace Anna.Core.State
                         if (string.IsNullOrEmpty(item.Title) || item.Title == item.Key.PeerId)
                         {
                             item.Title = ResolveDisplayTitleLocked(item.Key);
+                        }
+                        if (string.IsNullOrEmpty(item.AvatarUrl))
+                        {
+                            var dirAvatar = ResolveAvatarUrlLocked(item.Key);
+                            if (!string.IsNullOrEmpty(dirAvatar)) item.AvatarUrl = dirAvatar;
                         }
                         if (item.Key.Type == ConversationType.Group && _muteAllGroupsByDefault)
                         {
@@ -1146,6 +1171,25 @@ namespace Anna.Core.State
             }
 
             return true;
+        }
+
+        private string ResolveAvatarUrlLocked(ConversationKey key)
+        {
+            if (key.Type == ConversationType.Group)
+            {
+                if (_groupsById.TryGetValue(key.PeerId, out var group) && !string.IsNullOrEmpty(group.AvatarUrl))
+                {
+                    return group.AvatarUrl;
+                }
+                return string.Empty;
+            }
+
+            if (_contactsById.TryGetValue(key.PeerId, out var contact) && !string.IsNullOrEmpty(contact.AvatarUrl))
+            {
+                return contact.AvatarUrl;
+            }
+
+            return string.Empty;
         }
 
         private string ResolveDisplayTitleLocked(ConversationKey key, string senderFallback = null)
