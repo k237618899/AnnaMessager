@@ -10,7 +10,14 @@
 
 - **雙模式連線（直連 / AnnaHub 聚合閘道）**：
   - **直連模式**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event），可選配獨立 `tools/teams-bridge`。
-  - **AnnaHub 模式（`v1.0.23` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us` 識別、平台色塊首字母頭像與自動隱藏多餘的 Teams/轉碼設定。
+  - **AnnaHub 模式（`v1.0.28` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us`／頻道 `:channel:` 識別、平台色塊首字母頭像、完整 TG/WA 列表與發言者頭像同步，以及自動隱藏多餘的 Teams/轉碼設定。
+  - **跨端體驗與穩定度修復（v1.0.24–v1.0.28）**：
+    - 修復篩選 TG 後切換對話卡在 `Loading...`（`ChatRoomViewModel._historyLoadGeneration` 世代防護）。
+    - 修復 Telegram 頻道 `:channel:` 即時訊息誤判為私聊導致標題變 ID、無 `TG` 徽章與靜音群組失效的問題。
+    - 修復 `RefreshRecentConversationsAsync` 與 `RefreshDirectoryAsync` 未回填 `AvatarUrl` / `PlatformCode`，讓 **Telegram 與 WhatsApp 左側聊天列表頭像正常顯示**。
+    - 修復重試 `tg:` 媒體時未正確路由至 Telegram 的問題（搭配 AnnaHub `FetchMessageAsync` 實現舊圖回源）。
+    - **WP10M 設定雙寫備援**：`UwpJsonStorage` 將 `servers.json` / `preferences.json` 鏡像備份至 `ApplicationData.Current.LocalSettings`，徹底避免殺後台或異常檔案 ACL 導致重開變成空白登入頁。
+    - 登入後清空 `Frame.BackStack`，避免 WP10M 在總聊天列表按返回鍵退回空白登入頁。
   - **圖片與語音發送修復（v1.0.20–v1.0.23）**：透過 `POST /media/client-upload` 自動上傳 `Base64Data`（保留本地預覽、45s 逾時、禁止自動重定向、失敗正確標記 `Failed` 狀態）並全路徑防護 `JValue` 例外；同步 `AnnaHubContracts.cs` 並新增 Telegram 徽章（`TG` / `#26A5E4`）。
   - 連接 AnnaHub 時，媒體轉碼會自動路由至 AnnaHub 內建的 `/media/proxy`（支援伺服器 NVIDIA `h264_nvenc` 硬體加速與 `rkey` 過期自動刷新），且對已位於 AnnaHub `/media/` 的本地圖片自動避免重複套娃代理。
   - AnnaHub `/media/{id}` 與 `/media/proxy/{kind}` 需要 Hub 用戶認證：客戶端僅對同源 Hub 媒體 URL（含 proxy 外層）附加 `access_token`，並原樣保留伺服器簽發的每檔 HMAC `token=`；第三方主機 URL 不會收到 `access_token`。

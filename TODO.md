@@ -1,5 +1,14 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
+## 已完成里程碑 (v1.0.24–v1.0.28)
+
+- [x] **Telegram / WhatsApp 列表與發言者頭像修復（v1.0.28）**：`ChatSessionStore.RefreshRecentConversationsAsync` 與 `RefreshDirectoryAsync` 補齊 `AvatarUrl`（透過 `ResolveAvatarUrlLocked`）與 `PlatformCode` 回填，解決 TG／WA 聊天列表缺頭像問題。
+- [x] **WP10M 殺後台保留設定（v1.0.27）**：`UwpJsonStorage` 對 `servers.json`／`preferences.json` 加入 `ApplicationData.Current.LocalSettings` 雙寫鏡像與 ACL 鎖死覆寫備援，徹底解決殺後台重開變空白登入頁。
+- [x] **Telegram 媒體重試回源路由（v1.0.26）**：`AnnaHubBackend.ResolveMediaUrlAsync` 補上 `tg:` → `HubPlatforms.Telegram` 路由（搭配 AnnaHub `v0.3.0` 統一 540p 影片／1024px 圖片／永久頭像／`FetchMessageAsync`）。
+- [x] **Telegram 頻道分類與徽章（v1.0.25）**：`InferConversationType` 補上 `:channel:` 歸類為 `ConversationType.Group`（修復 raw ID 標題與靜音失效）；`ExtractPlatformCode` 補上 `"telegram"` 徽章。
+- [x] **切換對話載入競態與返回鍵修復（v1.0.24）**：`ChatRoomViewModel` 新增 `_historyLoadGeneration` 世代防護防止切換慢對話卡在 `Loading...`；`MainShellPage` 清空 `Frame.BackStack` 防止 WP 返回空白登入頁。
+- [x] **單元測試**：`Anna.Core.Tests` **125/125** 全數通過。
+
 ## 已完成里程碑 (v1.0.23)
 
 - [x] **AnnaHub 圖片／語音發送修復與 `JValue` 防護**：
