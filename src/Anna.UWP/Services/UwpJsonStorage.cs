@@ -104,30 +104,67 @@ namespace Anna.UWP.Services
 
         private async Task<T> ReadObjectAsync<T>(string fileName, Func<T> fallbackFactory, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
+            var isCriticalConfig = !useMessagesDir && (fileName == "servers.json" || fileName == "preferences.json");
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (isCriticalConfig ? _rootDir : _dataDir), fileName);
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (!File.Exists(path)) return fallbackFactory();
-                var json = File.ReadAllText(path);
-                if (string.IsNullOrWhiteSpace(json)) return fallbackFactory();
-                var parsed = JsonConvert.DeserializeObject<T>(json, JsonSettings);
-                return parsed != null ? parsed : fallbackFactory();
+                if (File.Exists(path))
+                {
+                    var json = File.ReadAllText(path);
+                    if (!string.IsNullOrWhiteSpace(json))
+                    {
+                        var parsed = JsonConvert.DeserializeObject<T>(json, JsonSettings);
+                        if (parsed != null) return parsed;
+                    }
+                }
             }
             catch
             {
-                return fallbackFactory();
+                // Fall through to LocalSettings mirror if file ACL or IO fails (e.g. WDP-uploaded files on WP10M).
             }
             finally
             {
                 _ioLock.Release();
             }
+
+            if (isCriticalConfig)
+            {
+                try
+                {
+                    var localSettings = ApplicationData.Current.LocalSettings;
+                    object raw;
+                    if (localSettings.Values.TryGetValue("anna_cfg_" + fileName, out raw) && raw is string mirrorJson && !string.IsNullOrWhiteSpace(mirrorJson))
+                    {
+                        var parsed = JsonConvert.DeserializeObject<T>(mirrorJson, JsonSettings);
+                        if (parsed != null) return parsed;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            return fallbackFactory();
         }
 
         private async Task WriteJsonAsync(string fileName, object value, CancellationToken ct, bool useMessagesDir = false)
         {
-            var path = Path.Combine(useMessagesDir ? _messagesDir : (fileName == "servers.json" || fileName == "preferences.json" ? _rootDir : _dataDir), fileName);
+            var isCriticalConfig = !useMessagesDir && (fileName == "servers.json" || fileName == "preferences.json");
+            var path = Path.Combine(useMessagesDir ? _messagesDir : (isCriticalConfig ? _rootDir : _dataDir), fileName);
             var json = JsonConvert.SerializeObject(value, JsonSettings);
+
+            if (isCriticalConfig)
+            {
+                try
+                {
+                    ApplicationData.Current.LocalSettings.Values["anna_cfg_" + fileName] = json;
+                }
+                catch
+                {
+                }
+            }
+
             await _ioLock.WaitAsync(ct).ConfigureAwait(false);
             try
             {
@@ -135,6 +172,15 @@ namespace Anna.UWP.Services
             }
             catch
             {
+                // If an existing file has bad ACLs on WP10M, try replacing via delete+write or rely on LocalSettings mirror.
+                try
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                    File.WriteAllText(path, json);
+                }
+                catch
+                {
+                }
             }
             finally
             {
