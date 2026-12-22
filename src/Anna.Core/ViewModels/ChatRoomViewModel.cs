@@ -34,6 +34,7 @@ namespace Anna.Core.ViewModels
         private UnifiedMessage _replyTarget;
         private string _historyCursor;
         private bool _hasMoreHistory = true;
+        private int _historyLoadGeneration;
         private bool _isLoadingHistory;
         private bool _isHistoryRetryable;
         private string _historyStatusText;
@@ -241,11 +242,13 @@ namespace Anna.Core.ViewModels
 
         public async Task OpenAsync(ConversationKey key, string title = null)
         {
+            _historyLoadGeneration++;
             _conversation = key;
             _historyCursor = null;
             _trimmedNewestTail = false;
             IsHistoryRetryable = false;
             HistoryStatusText = null;
+            IsLoadingHistory = false;
             HasMoreHistory = _store.Capabilities.SupportsRemoteHistory;
 
             var summary = _store.GetOrCreateConversation(key, title);
@@ -484,10 +487,11 @@ namespace Anna.Core.ViewModels
         {
             if (!_conversation.IsValid || IsLoadingHistory) return;
 
+            var loadGen = _historyLoadGeneration;
             IsLoadingHistory = true;
+            var conv = _conversation;
             try
             {
-                var conv = _conversation;
                 var wasEmpty = Messages.Count == 0;
                 var prevOldestCount = Messages.Count;
                 HistoryPage page = null;
@@ -496,7 +500,7 @@ namespace Anna.Core.ViewModels
                 for (int attempt = 0; attempt < 2; attempt++)
                 {
                     page = await _store.LoadMoreHistoryAsync(conv, _historyCursor, 20);
-                    if (conv != _conversation) return;
+                    if (loadGen != _historyLoadGeneration || conv != _conversation) return;
 
                     if (page.Retryable)
                     {
@@ -538,7 +542,7 @@ namespace Anna.Core.ViewModels
                 var snapshot = _store.GetMessagesSnapshot(conv);
                 _dispatcher.Post(() =>
                 {
-                    if (conv != _conversation) return;
+                    if (loadGen != _historyLoadGeneration || conv != _conversation) return;
                     var emptyNow = Messages.Count == 0;
                     HistoryPrepending?.Invoke(this, EventArgs.Empty);
 
@@ -622,12 +626,21 @@ namespace Anna.Core.ViewModels
             }
             catch
             {
-                IsHistoryRetryable = true;
-                HistoryStatusText = "Couldn't load older messages. Tap Retry.";
+                if (loadGen == _historyLoadGeneration && conv == _conversation)
+                {
+                    IsHistoryRetryable = true;
+                    HistoryStatusText = "Couldn't load older messages. Tap Retry.";
+                }
             }
             finally
             {
-                _dispatcher.Post(() => IsLoadingHistory = false);
+                _dispatcher.Post(() =>
+                {
+                    if (loadGen == _historyLoadGeneration)
+                    {
+                        IsLoadingHistory = false;
+                    }
+                });
             }
         }
 
