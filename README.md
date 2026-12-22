@@ -86,6 +86,18 @@ dotnet test tests\Anna.Core.Tests\Anna.Core.Tests.csproj -c Release
 dotnet build src\Anna.Android\Anna.Android.csproj -c Release
 ```
 
+## 未來展望與跨平台路線圖
+
+除了目前支援的 **Windows 10/11**、**Windows 10 Mobile（Lumia 950 XL）** 與 **Android 5.0+ 翻蓋／按鍵機（SH-02L）** 外，後續跨平台擴展方向如下（詳見 [TODO.md](TODO.md)）：
+
+| 階段 | 目標平台 | 規劃方案 | 關鍵特點 |
+| :---: | :--- | :--- | :--- |
+| **Phase 1** | **Web / 現代 iOS (16.4+)** | **`/web/` 現代 PWA 版**（由 `AnnaHub` 同源託管） | `manifest.json` + Service Worker + **Web Push 推播** + `MediaRecorder` 語音；免 $99 憑證與 7 天重簽 |
+| **Phase 1-Lite** | **iOS 9 (iPhone 4s / iTouch 5)、Xperia Play (Android 2.3/4.x) 與古董裝置** | **`/lite/` 極輕量 ES5 Web 版** + HTTP 輪詢 Fallback | 零框架 20–40 KB、512 MB RAM 友善、原生硬解 540p H.264 Baseline 與 1024px JPEG；舊瀏覽器由 `/web/` 自動導向 |
+| **Phase 2** | **Linux 桌面端** | **`Anna.Desktop`（Avalonia UI / .NET 10）** | **100% 複用 `Anna.Core`**，高效能低記憶體，支援 DBus 通知、`xdg-open` 與 AppImage |
+| **Phase 3** | **macOS 桌面端** | 共用 **`Anna.Desktop`（Avalonia UI）** | 透過 GitHub Actions `macos-latest` CI 免費建置 `.app` / `.dmg`（Apple Silicon & Intel） |
+| **Phase 4（可選）** | **Xperia Play 原生按鍵彩蛋 / 現代 iOS 原生** | API 10 純 Java 超輕量 APK / `Avalonia iOS` | Xperia Play 綁定實體 `D-Pad`、`×`/`○`、`L/R` 按鍵；現代 iOS 原生端視 PWA 體驗決定是否啟動 |
+
 ## 授權條款
 
 本專案採用 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) 授權。

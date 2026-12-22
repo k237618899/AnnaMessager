@@ -76,3 +76,15 @@
 - [ ] **GitHub Actions CI**：新增自動建置 `Anna.Core.Tests` 與 `Anna.Android` Release APK 的 Workflow。
 - [ ] **本機 x64 套件續作**：本次以相同簽章與新權杖部署到日常 Windows x64 環境；下一版可補上正式安裝器／受控簽章信任流程，以及 `Offline` 標題與綠點 `Connected` 副標並存時的視覺一致性。
 - [x] **x64 圖片傳送 JSON 例外**：已在 `v1.0.20`–`v1.0.23` 透過 `/media/client-upload` 與 `JObject` 型別防護修復並補回歸測試。
+
+### 跨平台與經典裝置擴展路線圖（規劃中）
+- [ ] **Phase 0：基礎整備**：確認 `Anna.Core` 跨平台抽象完整，配合 `AnnaHub` 同源 Caddy DNS-01 `wss://`（灰雲朵直連，零 CDN 減速）。
+- [ ] **Phase 1：Web 雙軌客戶端（託管於 `AnnaHub`）**：
+  - [ ] **`/web/` 現代 PWA 版**：支援 iOS 16.4+ / 現代 Android / 桌面瀏覽器，整合 `manifest.json`、Service Worker 離線殼層、Web Push 推播（免 $99 Apple Dev 與 7 天重簽）、`MediaRecorder` 語音與拖曳傳檔。
+  - [ ] **`/lite/` 極輕量 ES5 版**：零框架純 ES5（約 20–40 KB），支援 **iPhone 4s / iPod touch 5（iOS 9.3.5/9.3.6）**、老 iPad、舊 Android 與 **Sony Ericsson Xperia Play（Android 2.3.4 / 4.x）**（搭配 HTTP 長輪詢 Fallback 解決 Android 2.3 無標準 WS / TLS 1.2 限制），直接複用 540p H.264 Baseline MP4 與 1024px JPEG。
+  - [ ] `/web/` 自動偵測老瀏覽器（缺 `fetch`/`Promise`/ES6）並導向 `/lite/`。
+- [ ] **Phase 2：Linux 桌面端（`Anna.Desktop` / Avalonia UI）**：100% 複用 `Anna.Core`（.NET 10），實作 `DesktopJsonStorage`（`~/.config/AnnaMessager/`）、DBus `notify-send` 通知、`xdg-open` 與 AppImage 打包。
+- [ ] **Phase 3：macOS 桌面端與自動化 CI**：與 Linux 共用 `Anna.Desktop`（Avalonia UI），透過 GitHub Actions `ubuntu-latest` / `macos-latest` 自動建置 Linux AppImage 與 macOS `.app` / `.dmg`。
+- [ ] **Phase 4（可選彩蛋）：經典 / 現代原生延伸**：
+  - [ ] **Xperia Play（R800i，Android 2.3.4 / API 10）純 Java 超輕量 APK**（無 .NET / 無 AndroidX，100–300 KB），綁定實體滑蓋 `D-Pad`、`×`/`○` 與 `L`/`R` 鍵切換聊天室。
+  - [ ] 視 PWA 體驗評估是否啟動 `Avalonia iOS`（僅面向 iOS 15+；iOS 9–14 持續由 `/lite/` 覆蓋）。
