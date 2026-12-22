@@ -839,6 +839,7 @@ namespace Anna.Core.Backends.AnnaHub
         {
             if (!string.IsNullOrEmpty(chatId) &&
                 (chatId.IndexOf(":group:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 chatId.IndexOf(":channel:", StringComparison.OrdinalIgnoreCase) >= 0 ||
                  chatId.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase)))
             {
                 return ConversationType.Group;

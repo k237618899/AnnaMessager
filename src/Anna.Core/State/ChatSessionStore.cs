@@ -1183,7 +1183,7 @@ namespace Anna.Core.State
             var idx = peerId.IndexOf(':');
             if (idx <= 0) return string.Empty;
             var prefix = peerId.Substring(0, idx).ToLowerInvariant();
-            if (prefix == "qq" || prefix == "teams" || prefix == "whatsapp" || prefix == "line")
+            if (prefix == "qq" || prefix == "teams" || prefix == "whatsapp" || prefix == "line" || prefix == "telegram")
             {
                 return prefix;
             }
