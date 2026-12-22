@@ -29,6 +29,11 @@ namespace Anna.UWP.Views
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            if (Frame != null && Frame.BackStack.Count > 0)
+            {
+                Frame.BackStack.Clear();
+                SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
+            }
             SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
             if (_vm == null)
             {

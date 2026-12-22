@@ -873,7 +873,8 @@ namespace Anna.Core.Backends.AnnaHub
 
         private static ConversationType ParseConversationType(string chatType)
         {
-            if (string.Equals(chatType, "group", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(chatType, "group", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(chatType, "channel", StringComparison.OrdinalIgnoreCase))
             {
                 return ConversationType.Group;
             }
