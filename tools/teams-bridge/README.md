@@ -24,6 +24,8 @@
 
 ---
 
+> 若您已改用 **AnnaHub** 聚合後端，請優先參考 [AnnaHub 的 Teams Power Automate 設定指南](https://github.com/k237618899/AnnaHub/blob/main/docs/TEAMS_POWER_AUTOMATE.md)（免除獨立部署 `teams_bridge.py`）。
+
 ## 第一步：設定 Power Automate 兩條 Flow
 
 ### Flow 1：同步最近對話（`计划` 定時流）
@@ -32,16 +34,18 @@
 2. **動作 1**：`Microsoft Teams` → **`发送 Microsoft Graph HTTP 请求`**
    - **URI**：`https://graph.microsoft.com/v1.0/me/chats?$expand=lastMessagePreview&$top=15`
    - **方法**：`GET`
+   - **高级参数 → Content-Type**：`application/json`
 3. **動作 2**：`OneDrive`（個人版）→ **`创建文件`**
    - **文件夹路径**：`/AnnaTeamsBridge`
    - **文件名**：`chats.json`
    - **文件内容**：插入動作 1 的動態內容 **`body`**（會自動覆寫同一份 `chats.json`，不產生垃圾檔案）。
-4. **（選配）動作 3：同步單一對話完整歷史（建議對前 5–8 個對話開啟）**
+4. **（選配）動作 3：同步單一對話完整歷史**
    - 新增 `应用到每一个（Apply to each）`，輸入選動作 1 的 `body/value`。
-   - 裡面加 `Microsoft Teams - 发送 Microsoft Graph HTTP 请求`：
+   - 裡面加 `Microsoft Teams - 发送 Microsoft Graph HTTP 请求 1`：
      - **URI**：`https://graph.microsoft.com/v1.0/me/chats/@{items('Apply_to_each')?['id']}/messages?$top=15`
      - **方法**：`GET`
-   - 再接 `OneDrive - 创建文件`：
+     - **高级参数 → Content-Type**：`application/json`
+   - 再接 `OneDrive - 创建文件 1`：
      - **文件夹路径**：`/AnnaTeamsBridge/msgs`
      - **文件名**：`@{replace(replace(items('Apply_to_each')?['id'], ':', '_'), '@', '_')}.json`
      - **文件内容**：該 Graph 請求的 **`body`**。
@@ -52,6 +56,8 @@
 
 1. **觸發器**：`OneDrive`（個人版）→ **`当文件创建时`**
    - **文件夹**：`/AnnaTeamsBridge/outbox`
+   - **高级参数 → 增加子文件夹**：`否`
+   - **高级参数 → 推断内容类型**：`是`
 2. **動作 1**：`数据操作` → **`分析 JSON（Parse JSON）`**
    - **内容**：切換到 **「表达式（Expression）」** 輸入 `json(string(triggerBody()))`（直接選「文件内容」會因 `application/octet-stream` 類型而報錯）
    - **架构（Schema）**：
@@ -68,8 +74,9 @@
 3. **動作 2**：`Microsoft Teams` → **`发送 Microsoft Graph HTTP 请求`**
    - **URI**：`https://graph.microsoft.com/v1.0/me/chats/@{body('分析_JSON')?['chatId']}/messages`
    - **方法**：`POST`
-   - **正文（Body）**：直接填動態內容 **`graphBody`**（即 `@{body('分析_JSON')?['graphBody']}`，支援純文字、QQ 系統表情轉換後的 Emoji，以及透過 `hostedContents` 內嵌發送收藏表情與圖片！）
-4. **動作 3**：`OneDrive`（個人版）→ **`删除文件`**
+   - **高级参数 → 正文（Body）**：直接填動態內容 **`graphBody`**（即 `@{body('分析_JSON')?['graphBody']}`，支援純文字、QQ 系統表情轉換後的 Emoji，以及透過 `hostedContents` 內嵌發送收藏表情與圖片！）
+   - **高级参数 → Content-Type**：`application/json`
+4. **（選配）動作 3**：`OneDrive`（個人版）→ **`删除文件`**
    - **文件**：觸發器的動態內容 **`文件标识符（Id）`**（發完即刪，保持資料夾整潔）。
 
 ---
