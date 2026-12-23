@@ -458,11 +458,11 @@ namespace Anna.Android
             foreach (var txtSeg in msg.Segments.OfType<TextSegment>())
             {
                 if (string.IsNullOrWhiteSpace(txtSeg.Text)) continue;
-                foreach (var run in LinkTextParser.Split(txtSeg.Text))
+                foreach (var run in LinkTextParser.Parse(txtSeg.Text))
                 {
-                    if (run.IsLink && !string.IsNullOrWhiteSpace(run.Url) && seenUrls.Add(run.Url))
+                    if (run.IsLink && run.Uri != null && seenUrls.Add(run.Uri.AbsoluteUri))
                     {
-                        textUrls.Add(run.Url);
+                        textUrls.Add(run.Uri.AbsoluteUri);
                     }
                 }
             }
