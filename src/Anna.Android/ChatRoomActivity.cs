@@ -453,6 +453,39 @@ namespace Anna.Android
                 }));
             }
 
+            var textUrls = new List<string>();
+            var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var txtSeg in msg.Segments.OfType<TextSegment>())
+            {
+                if (string.IsNullOrWhiteSpace(txtSeg.Text)) continue;
+                foreach (var run in LinkTextParser.Split(txtSeg.Text))
+                {
+                    if (run.IsLink && !string.IsNullOrWhiteSpace(run.Url) && seenUrls.Add(run.Url))
+                    {
+                        textUrls.Add(run.Url);
+                    }
+                }
+            }
+            for (int i = 0; i < textUrls.Count; i++)
+            {
+                var targetUrl = textUrls[i];
+                var shortUrl = targetUrl.Length > 42 ? targetUrl.Substring(0, 42) + "..." : targetUrl;
+                var label = textUrls.Count == 1 ? $"Open Link: {shortUrl}" : $"Open Link {i + 1}: {shortUrl}";
+                actions.Add((label, () =>
+                {
+                    try
+                    {
+                        var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(targetUrl));
+                        StartActivity(intent);
+                    }
+                    catch
+                    {
+                        Toast.MakeText(this, "No browser available for this link.", ToastLength.Short)?.Show();
+                    }
+                    return System.Threading.Tasks.Task.CompletedTask;
+                }));
+            }
+
             var files = msg.Segments.OfType<FileSegment>().ToList();
             for (int i = 0; i < files.Count; i++)
             {
@@ -1493,7 +1526,14 @@ namespace Anna.Android
                     dialog.Dismiss();
                     if (e.Position >= 0 && e.Position < QqFaceCatalog.SystemFaces.Count)
                     {
-                        await _vm.SendFaceAsync(QqFaceCatalog.SystemFaces[e.Position].Id);
+                        try
+                        {
+                            await _vm.SendFaceAsync(QqFaceCatalog.SystemFaces[e.Position].Id);
+                        }
+                        catch (Exception ex)
+                        {
+                            Toast.MakeText(this, "Send face failed: " + ex.Message, ToastLength.Short)?.Show();
+                        }
                     }
                 }
                 else
@@ -1519,7 +1559,14 @@ namespace Anna.Android
                     dialog.Dismiss();
                     if (e.Position >= 0 && e.Position < _vm.CustomStickerUrls.Count)
                     {
-                        await _vm.SendImageUrlAsync(_vm.CustomStickerUrls[e.Position], isSticker: true);
+                        try
+                        {
+                            await _vm.SendImageUrlAsync(_vm.CustomStickerUrls[e.Position], isSticker: true);
+                        }
+                        catch (Exception ex)
+                        {
+                            Toast.MakeText(this, "Send sticker failed: " + ex.Message, ToastLength.Short)?.Show();
+                        }
                     }
                 }
             };
@@ -1981,8 +2028,6 @@ namespace Anna.Android
                 meta.SetTextSize(ComplexUnitType.Dip, 11.5f);
                 var body = new TextView(_ctx)
                 {
-                    AutoLinkMask = global::Android.Text.Util.MatchOptions.WebUrls,
-                    LinksClickable = true,
                     LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
                 };
                 body.SetTextSize(ComplexUnitType.Dip, 15f);

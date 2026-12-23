@@ -9,8 +9,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationId>com.annanext.flip</ApplicationId>
-    <ApplicationVersion>28</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.28</ApplicationDisplayVersion>
+    <ApplicationVersion>29</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.29</ApplicationDisplayVersion>
     <AndroidLinkMode>SdkOnly</AndroidLinkMode>
     <PublishTrimmed>true</PublishTrimmed>
     <!-- Allow non-touch Android flip phones without touchscreen hardware -->

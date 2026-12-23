@@ -792,7 +792,9 @@ namespace Anna.UWP.Views
             if (img == null) return;
             var fallback = FindSiblingFallback(img);
             var msg = img.DataContext as UnifiedMessage;
-            var imgSeg = msg?.Segments?.OfType<ImageSegment>().FirstOrDefault();
+            var allImgSegs = msg?.Segments?.OfType<ImageSegment>().ToList();
+            var imgSeg = allImgSegs != null && allImgSegs.Count > 0 ? allImgSegs[0] : null;
+            SyncExtraBubbleImages(img, allImgSegs);
             if (imgSeg == null || _vm == null)
             {
                 img.Tag = null;
@@ -1596,12 +1598,71 @@ namespace Anna.UWP.Views
             }
         }
 
+        private void SyncExtraBubbleImages(Image primaryImg, List<ImageSegment> allImgSegs)
+        {
+            var panel = VisualTreeHelper.GetParent(primaryImg) as StackPanel;
+            if (panel == null) return;
+
+            for (int i = panel.Children.Count - 1; i >= 0; i--)
+            {
+                if (panel.Children[i] is Image extra && string.Equals(extra.Tag as string, "ExtraBubbleImg", StringComparison.Ordinal))
+                {
+                    panel.Children.RemoveAt(i);
+                }
+            }
+
+            if (allImgSegs == null || allImgSegs.Count <= 1 || _vm == null) return;
+            var insertIdx = panel.Children.IndexOf(primaryImg) + 1;
+            for (int i = 1; i < allImgSegs.Count; i++)
+            {
+                var seg = allImgSegs[i];
+                var url = _vm.TryGetCachedImageUrl(seg);
+                if (string.IsNullOrEmpty(url)) continue;
+                var extraImg = new Image
+                {
+                    Margin = new Thickness(0, 4, 0, 0),
+                    MaxWidth = 240,
+                    MaxHeight = 240,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Stretch = Stretch.Uniform,
+                    Tag = "ExtraBubbleImg"
+                };
+                ApplyAspectDimensions(extraImg, seg);
+                try
+                {
+                    var bmp = new BitmapImage { DecodePixelWidth = 240, UriSource = new Uri(url, UriKind.Absolute) };
+                    extraImg.Source = bmp;
+                }
+                catch
+                {
+                    continue;
+                }
+                var capturedUrl = url;
+                var capturedSeg = seg;
+                extraImg.Tapped += (_, __) => OpenImagePreviewUrl(capturedUrl, IsWebPImage(capturedUrl, capturedSeg));
+                if (insertIdx >= 0 && insertIdx <= panel.Children.Count)
+                {
+                    panel.Children.Insert(insertIdx++, extraImg);
+                }
+                else
+                {
+                    panel.Children.Add(extraImg);
+                }
+            }
+        }
+
         private async void SystemFaceGrid_ItemClick(object sender, ItemClickEventArgs e)
         {
             var item = e.ClickedItem as QqFaceItem;
             if (item == null || _vm == null) return;
             StickerPickerPanel.Visibility = Visibility.Collapsed;
-            await _vm.SendFaceAsync(item.Id);
+            try
+            {
+                await _vm.SendFaceAsync(item.Id);
+            }
+            catch
+            {
+            }
         }
 
         private void FaceIcon_Loaded(object sender, RoutedEventArgs e) => BindFaceIcon(sender as Image);
@@ -1722,7 +1783,13 @@ namespace Anna.UWP.Views
             if (string.IsNullOrWhiteSpace(url) || _vm == null) return;
             StickerPickerPanel.Visibility = Visibility.Collapsed;
             _vm.TrimStickersOnClose();
-            await _vm.SendImageUrlAsync(url, isSticker: true);
+            try
+            {
+                await _vm.SendImageUrlAsync(url, isSticker: true);
+            }
+            catch
+            {
+            }
         }
 
         private static T FindDescendant<T>(DependencyObject root) where T : DependencyObject
