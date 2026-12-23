@@ -1,7 +1,14 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.Storage.Streams;
 using Windows.UI;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Data;
@@ -428,31 +435,168 @@ namespace Anna.UWP.Converters
     {
         private static readonly Dictionary<string, WeakReference<BitmapImage>> Cache =
             new Dictionary<string, WeakReference<BitmapImage>>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, byte[]> BytesCache =
+            new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, DateTimeOffset> FailedUntil =
+            new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, bool> InFlight =
+            new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+        private static readonly SemaphoreSlim HubAvatarSlots = new SemaphoreSlim(4, 4);
+        private static readonly HttpClient AvatarHttpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(15)
+        };
 
         public object Convert(object value, Type targetType, object parameter, string language)
         {
             var url = value as string;
-            if (!string.IsNullOrWhiteSpace(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                if (Cache.TryGetValue(url, out var weak) && weak.TryGetTarget(out var cached))
-                {
-                    return cached;
-                }
+                return null;
+            }
 
-                if (Cache.Count >= 120)
-                {
-                    Cache.Clear();
-                }
+            if (Cache.TryGetValue(url, out var weak) && weak.TryGetTarget(out var cached))
+            {
+                return cached;
+            }
 
+            if (FailedUntil.TryGetValue(url, out var until))
+            {
+                if (until > DateTimeOffset.UtcNow)
+                {
+                    return null;
+                }
+                FailedUntil.TryRemove(url, out _);
+            }
+
+            if (Cache.Count >= 160)
+            {
+                Cache.Clear();
+            }
+
+            var isHubMedia = uri.AbsolutePath.StartsWith("/media/", StringComparison.OrdinalIgnoreCase);
+            if (!isHubMedia)
+            {
                 var bmp = new BitmapImage
                 {
                     DecodePixelWidth = 64,
                     UriSource = uri
                 };
+                bmp.ImageFailed += (s, e) =>
+                {
+                    Cache.Remove(url);
+                };
                 Cache[url] = new WeakReference<BitmapImage>(bmp);
                 return bmp;
             }
-            return null;
+
+            var hubBmp = new BitmapImage { DecodePixelWidth = 64 };
+            Cache[url] = new WeakReference<BitmapImage>(hubBmp);
+            var dispatcher = Window.Current?.Dispatcher;
+            if (dispatcher != null && InFlight.TryAdd(url, true))
+            {
+                _ = LoadHubAvatarAsync(url, uri, hubBmp, dispatcher);
+            }
+            return hubBmp;
+        }
+
+        private static async Task LoadHubAvatarAsync(string url, Uri uri, BitmapImage target, CoreDispatcher dispatcher)
+        {
+            try
+            {
+                byte[] bytes = null;
+                lock (BytesCache)
+                {
+                    BytesCache.TryGetValue(url, out bytes);
+                }
+
+                if (bytes == null)
+                {
+                    await HubAvatarSlots.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        for (var attempt = 0; attempt < 2; attempt++)
+                        {
+                            try
+                            {
+                                using (var resp = await AvatarHttpClient.GetAsync(uri).ConfigureAwait(false))
+                                {
+                                    if (resp.IsSuccessStatusCode)
+                                    {
+                                        bytes = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                                        if (bytes != null && bytes.Length > 0)
+                                        {
+                                            break;
+                                        }
+                                    }
+                                    var code = (int)resp.StatusCode;
+                                    if (attempt == 0 && (code >= 500 || code == 429 || code == 408))
+                                    {
+                                        await Task.Delay(800).ConfigureAwait(false);
+                                        continue;
+                                    }
+                                    break;
+                                }
+                            }
+                            catch
+                            {
+                                if (attempt == 0)
+                                {
+                                    await Task.Delay(800).ConfigureAwait(false);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        HubAvatarSlots.Release();
+                    }
+
+                    if (bytes != null && bytes.Length > 0)
+                    {
+                        lock (BytesCache)
+                        {
+                            if (BytesCache.Count >= 160) BytesCache.Clear();
+                            BytesCache[url] = bytes;
+                        }
+                    }
+                }
+
+                if (bytes == null || bytes.Length == 0)
+                {
+                    FailedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
+                    await dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Cache.Remove(url));
+                    return;
+                }
+
+                await dispatcher.RunAsync(CoreDispatcherPriority.Low, async () =>
+                {
+                    try
+                    {
+                        using (var stream = new InMemoryRandomAccessStream())
+                        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+                        {
+                            writer.WriteBytes(bytes);
+                            await writer.StoreAsync();
+                            stream.Seek(0);
+                            await target.SetSourceAsync(stream);
+                        }
+                    }
+                    catch
+                    {
+                        Cache.Remove(url);
+                    }
+                });
+            }
+            catch
+            {
+                FailedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
+            }
+            finally
+            {
+                InFlight.TryRemove(url, out _);
+            }
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();

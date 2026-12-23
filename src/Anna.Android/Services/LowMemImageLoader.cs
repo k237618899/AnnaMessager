@@ -24,6 +24,8 @@ namespace Anna.Android.Services
         private readonly BitmapLruCache _cache;
         private readonly string? _diskCacheDir;
         private readonly SemaphoreSlim _downloadSlots = new SemaphoreSlim(4, 4);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _failedUntil =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         private int _evictRunning;
 
         public LowMemImageLoader(IHttpTransport http, IUiDispatcher dispatcher)
@@ -153,17 +155,54 @@ namespace Anna.Android.Services
                 }
             }
 
+            if (_failedUntil.TryGetValue(url, out var until))
+            {
+                if (until > DateTimeOffset.UtcNow)
+                {
+                    _dispatcher.Post(() => onFailed?.Invoke());
+                    return;
+                }
+                _failedUntil.TryRemove(url, out _);
+            }
+
             await _downloadSlots.WaitAsync().ConfigureAwait(false);
             try
             {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 var headers = new System.Collections.Generic.Dictionary<string, string>
                 {
                     ["User-Agent"] = "Mozilla/5.0 (Linux; Android 8.1.0) AppleWebKit/537.36"
                 };
-                var bytes = await _http.GetBytesAsync(new Uri(url), headers, cts.Token).ConfigureAwait(false);
+                byte[]? bytes = null;
+                Exception? lastEx = null;
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    try
+                    {
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                        bytes = await _http.GetBytesAsync(new Uri(url), headers, cts.Token).ConfigureAwait(false);
+                        if (bytes != null && bytes.Length > 0)
+                        {
+                            break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lastEx = ex;
+                    }
+
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(800).ConfigureAwait(false);
+                    }
+                }
+
                 if (bytes == null || bytes.Length == 0)
                 {
+                    _failedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
+                    if (lastEx != null)
+                    {
+                        global::Android.Util.Log.Warn("AnnaImage", $"Load failed for {url}: {lastEx.Message}");
+                    }
                     _dispatcher.Post(() => onFailed?.Invoke());
                     return;
                 }
@@ -171,11 +210,13 @@ namespace Anna.Android.Services
                 var bmp = DecodeSampledBitmap(bytes, maxWidthPx);
                 if (bmp == null)
                 {
+                    _failedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
                     global::Android.Util.Log.Warn("AnnaImage", $"DecodeSampledBitmap returned null for {url} ({bytes.Length} bytes)");
                     _dispatcher.Post(() => onFailed?.Invoke());
                     return;
                 }
 
+                _failedUntil.TryRemove(url, out _);
                 TryWriteDiskCache(url, bytes);
                 _cache.Put(url, bmp);
                 _dispatcher.Post(() =>
@@ -190,6 +231,7 @@ namespace Anna.Android.Services
             }
             catch (Exception ex)
             {
+                _failedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
                 global::Android.Util.Log.Warn("AnnaImage", $"Load failed for {url}: {ex.Message}");
                 _dispatcher.Post(() => onFailed?.Invoke());
             }
