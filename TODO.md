@@ -1,5 +1,17 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
+## 已完成里程碑 (v1.0.29–v1.0.31 — 2026-12-23)
+
+- [x] **跨端 `/media/` 併發限流與失敗重試（v1.0.31）**：
+  - [x] UWP `AvatarImageConverter`：`/media/` 頭像改用共享 `HttpClient` + `SemaphoreSlim(4, 4)` 併發限流、失敗自動重試一次（`800ms` 後）、60 秒失敗冷卻與記憶體位元組快取，解決經 Cloudflare / Lucky 反代觸發 `522` / `520` 掉頭像的問題。
+  - [x] Android `LowMemImageLoader`：保留既有 `SemaphoreSlim(4, 4)`，補齊單次自動重試與 60 秒失敗冷卻。
+- [x] **群組平台篩選修復（v1.0.30）**：`GroupsViewModel` 新增 `SelectedPlatformFilter` 並連動 `MainViewModel.SelectPlatformFilter`（UWP 與 Android 同步生效）；UWP `MainShellPage.xaml` `Groups` 分頁補齊與 `Chats` 相同的平台篩選按鈕列。
+- [x] **多圖／混合訊息與行動端防閃退（v1.0.29）**：
+  - [x] UWP `ChatRoomView.xaml.cs` `SyncExtraBubbleImages`：支援顯示多圖訊息中第 2 張以上的額外圖片並可點擊開啟大圖燈箱。
+  - [x] Android 翻蓋機：移除搶奪 D-Pad 點擊焦點的 `AutoLinkMask` / `LinksClickable`，於訊息動作選單整合 `LinkTextParser.Parse` 的連結開啟項目。
+  - [x] UWP 與 Android 表情／收藏表情點擊送出加上 `try/catch` 防護，避免 TG/WhatsApp 不支援時閃退。
+- [x] **文件**：對齊 [tools/teams-bridge/README.md](tools/teams-bridge/README.md) 與實機 Power Automate Flow 參數並連結 `AnnaHub` 指南。
+
 ## 已完成里程碑 (v1.0.24–v1.0.28)
 
 - [x] **Telegram / WhatsApp 列表與發言者頭像修復（v1.0.28）**：`ChatSessionStore.RefreshRecentConversationsAsync` 與 `RefreshDirectoryAsync` 補齊 `AvatarUrl`（透過 `ResolveAvatarUrlLocked`）與 `PlatformCode` 回填，解決 TG／WA 聊天列表缺頭像問題。
@@ -80,7 +92,7 @@
 ### 跨平台與經典裝置擴展路線圖（規劃中）
 - [ ] **Phase 0：基礎整備**：確認 `Anna.Core` 跨平台抽象完整，配合 `AnnaHub` 彈性部署方案（支援**公網 VPS 直接部署** 80/443 自動 TLS，以及內網 / IPv6 + STUN 直連 DNS-01 `wss://`）。
 - [ ] **Phase 1：Web 雙軌客戶端（託管於 `AnnaHub`）**：
-  - [ ] **`/web/` 現代 PWA 版**：支援 iOS 16.4+ / 現代 Android / 桌面瀏覽器，整合 `manifest.json`、Service Worker 離線殼層、Web Push 推播（免 $99 Apple Dev 與 7 天重簽）、`MediaRecorder` 語音與拖曳傳檔。
+  - [x] **`/web/` 現代 PWA 版**：已完成響應式雙欄／行動版 UI、AnnaHub 與 OneBot 11 直連雙協定、keyed DOM 防閃爍、可拖曳列表欄寬、好友分組與 iOS standalone 適配（後續再補 Web Push 推播）。
   - [ ] **`/lite/` 極輕量 ES5 版**：零框架純 ES5（約 20–40 KB），支援 **iPhone 4s / iPod touch 5（iOS 9.3.5/9.3.6）**、老 iPad、舊 Android 與 **Sony Ericsson Xperia Play（Android 2.3.4 / 4.x）**（搭配 HTTP 長輪詢 Fallback 解決 Android 2.3 無標準 WS / TLS 1.2 限制），直接複用 540p H.264 Baseline MP4 與 1024px JPEG。
   - [ ] `/web/` 自動偵測老瀏覽器（缺 `fetch`/`Promise`/ES6）並導向 `/lite/`。
 - [ ] **Phase 2：Linux 桌面端（`Anna.Desktop` / Avalonia UI）**：100% 複用 `Anna.Core`（.NET 10），實作 `DesktopJsonStorage`（`~/.config/AnnaMessager/`）、DBus `notify-send` 通知、`xdg-open` 與 AppImage 打包。

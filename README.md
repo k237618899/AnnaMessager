@@ -10,7 +10,11 @@
 
 - **雙模式連線（直連 / AnnaHub 聚合閘道）**：
   - **直連模式**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event），可選配獨立 `tools/teams-bridge`。
-  - **AnnaHub 模式（`v1.0.28` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`）、返回聊天室自動保留目前篩選條件、群組 `@g.us`／頻道 `:channel:` 識別、平台色塊首字母頭像、完整 TG/WA 列表與發言者頭像同步，以及自動隱藏多餘的 Teams/轉碼設定。
+  - **AnnaHub 模式（`v1.0.31` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`，`Chats` 與 `Groups` 分頁皆可篩選）、返回聊天室自動保留目前篩選條件、群組 `@g.us`／頻道 `:channel:` 識別、平台色塊首字母頭像、完整 TG/WA 列表與發言者頭像同步，以及自動隱藏多餘的 Teams/轉碼設定。
+  - **跨端體驗與穩定度修復（v1.0.29–v1.0.31）**：
+    - UWP `AvatarImageConverter` 與 Android `LowMemImageLoader` 補齊 `/media/` **4 條併發限流、失敗自動重試一次與 60 秒冷卻**，解決經 Cloudflare / Lucky 反代觸發 `522` / `520` 掉頭像的問題。
+    - `GroupsViewModel` 新增平台篩選並於 UWP `Groups` 分頁補齊篩選按鈕列（UWP 與 Android 同步生效）。
+    - UWP 聊天氣泡支援顯示多圖訊息的所有圖片並點擊放大；Android 翻蓋機混合訊息改透過動作選單開啟連結（不搶 D-Pad 焦點）；雙端表情／收藏表情送出補上異常防護防閃退。
   - **跨端體驗與穩定度修復（v1.0.24–v1.0.28）**：
     - 修復篩選 TG 後切換對話卡在 `Loading...`（`ChatRoomViewModel._historyLoadGeneration` 世代防護）。
     - 修復 Telegram 頻道 `:channel:` 即時訊息誤判為私聊導致標題變 ID、無 `TG` 徽章與靜音群組失效的問題。
