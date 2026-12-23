@@ -56,12 +56,13 @@ namespace Anna.Core.ViewModels
             _navigation = navigation;
 
             ChatList = new ChatListViewModel(_store, _dispatcher, _navigation);
+            Contacts = new ContactsViewModel(_store, _dispatcher, _navigation);
+            Groups = new GroupsViewModel(_store, _dispatcher, _navigation);
             if (!string.IsNullOrWhiteSpace(_store.SelectedHubPlatformFilter))
             {
                 ChatList.SelectedPlatformFilter = _store.SelectedHubPlatformFilter;
+                Groups.SelectedPlatformFilter = _store.SelectedHubPlatformFilter;
             }
-            Contacts = new ContactsViewModel(_store, _dispatcher, _navigation);
-            Groups = new GroupsViewModel(_store, _dispatcher, _navigation);
             Settings = new SettingsViewModel(settings, _dispatcher, _store);
             TeamsConversations = new ObservableCollection<ConversationSummary>();
             OpenTeamsConversationCommand = new RelayCommand<ConversationSummary>(c =>
@@ -107,6 +108,7 @@ namespace Anna.Core.ViewModels
             var normalized = string.IsNullOrWhiteSpace(platformCode) ? "all" : platformCode.ToLowerInvariant();
             _store.SelectedHubPlatformFilter = normalized;
             ChatList.SelectedPlatformFilter = normalized;
+            Groups.SelectedPlatformFilter = normalized;
             foreach (var chip in PlatformFilters)
             {
                 chip.IsSelected = string.Equals(chip.Code, normalized, StringComparison.OrdinalIgnoreCase);
@@ -290,10 +292,12 @@ namespace Anna.Core.ViewModels
                 desired[0].IsSelected = true;
                 _store.SelectedHubPlatformFilter = "all";
                 ChatList.SelectedPlatformFilter = "all";
+                Groups.SelectedPlatformFilter = "all";
             }
             else
             {
                 ChatList.SelectedPlatformFilter = current;
+                Groups.SelectedPlatformFilter = current;
             }
 
             PlatformFilters.Clear();
@@ -584,6 +588,7 @@ namespace Anna.Core.ViewModels
         private readonly IUiDispatcher _dispatcher;
         private readonly INavigationService _navigation;
         private string _searchQuery = string.Empty;
+        private string _selectedPlatformFilter = "all";
 
         public GroupsViewModel(ChatSessionStore store, IUiDispatcher dispatcher = null, INavigationService navigation = null)
         {
@@ -608,6 +613,16 @@ namespace Anna.Core.ViewModels
             }
         }
 
+        public string SelectedPlatformFilter
+        {
+            get => _selectedPlatformFilter;
+            set
+            {
+                var normalized = string.IsNullOrWhiteSpace(value) ? "all" : value.Trim().ToLowerInvariant();
+                if (SetProperty(ref _selectedPlatformFilter, normalized)) Rebuild();
+            }
+        }
+
         public RelayCommand<GroupInfo> OpenGroupCommand { get; }
 
         private void OpenGroup(GroupInfo group)
@@ -622,17 +637,36 @@ namespace Anna.Core.ViewModels
         private void Rebuild()
         {
             var all = _store.GetGroupsSnapshot();
+            var isAllFilter = string.Equals(_selectedPlatformFilter, "all", StringComparison.OrdinalIgnoreCase);
             var q = SearchQuery?.Trim();
-            var filtered = string.IsNullOrEmpty(q)
-                ? all
-                : all.Where(g => g.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                 g.GroupId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            var filtered = all.Where(g =>
+            {
+                if (!isAllFilter && !MatchesPlatformFilter(g.GroupId, _selectedPlatformFilter))
+                {
+                    return false;
+                }
+                if (!string.IsNullOrEmpty(q))
+                {
+                    return g.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           g.GroupId.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+                return true;
+            }).ToList();
 
             _dispatcher.Post(() =>
             {
                 Groups.Clear();
                 foreach (var g in filtered) Groups.Add(g);
             });
+        }
+
+        private static bool MatchesPlatformFilter(string groupId, string filter)
+        {
+            if (string.IsNullOrEmpty(groupId) || string.IsNullOrEmpty(filter)) return false;
+            var idx = groupId.IndexOf(':');
+            if (idx <= 0) return string.Equals(filter, "qq", StringComparison.OrdinalIgnoreCase);
+            var prefix = groupId.Substring(0, idx);
+            return string.Equals(prefix, filter, StringComparison.OrdinalIgnoreCase);
         }
 
         public void Dispose() => _store.DirectoryUpdated -= OnDirectoryUpdated;

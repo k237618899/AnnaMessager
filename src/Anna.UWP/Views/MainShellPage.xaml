@@ -418,11 +418,37 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <TextBox
-                            Grid.Row="0"
-                            Margin="8"
-                            PlaceholderText="Search groups..."
-                            Text="{Binding Groups.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <StackPanel Grid.Row="0">
+                            <TextBox
+                                Margin="8,8,8,4"
+                                PlaceholderText="Search groups..."
+                                Text="{Binding Groups.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <ScrollViewer
+                                HorizontalScrollBarVisibility="Auto"
+                                HorizontalScrollMode="Enabled"
+                                VerticalScrollBarVisibility="Disabled"
+                                VerticalScrollMode="Disabled"
+                                Visibility="{Binding IsHubMode, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl Margin="8,0,8,4" ItemsSource="{Binding PlatformFilters}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button
+                                                Margin="0,0,6,0"
+                                                Padding="8,3"
+                                                Click="PlatformFilterChip_Click"
+                                                Content="{Binding Label}"
+                                                FontSize="11"
+                                                Tag="{Binding Code}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
                         <ListView
                             Grid.Row="1"
                             IsItemClickEnabled="True"
