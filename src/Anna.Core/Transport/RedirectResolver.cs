@@ -95,6 +95,14 @@ namespace Anna.Core.Transport
                     }
 
                     var next = location.IsAbsoluteUri ? location : new Uri(current, location);
+                    // Preserve original path (e.g., /ws) when STUN redirectors like Lucky drop it to "/"
+                    if (forWebSocket &&
+                        string.Equals(next.AbsolutePath, "/", StringComparison.Ordinal) &&
+                        !string.IsNullOrEmpty(uri.AbsolutePath) &&
+                        !string.Equals(uri.AbsolutePath, "/", StringComparison.Ordinal))
+                    {
+                        next = new UriBuilder(next) { Path = uri.AbsolutePath }.Uri;
+                    }
                     if (string.IsNullOrEmpty(next.Query) && !string.IsNullOrEmpty(originalQuery))
                     {
                         var b = new UriBuilder(next) { Query = originalQuery.TrimStart('?') };
