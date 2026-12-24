@@ -81,6 +81,7 @@ namespace Anna.Core.Backends.AnnaHub
         public event EventHandler<ConnectionChangedNotice> ConnectionStateChanged;
         public event EventHandler<UnifiedMessage> MessageReceived;
         public event EventHandler<MessageRecalledNotice> MessageRecalled;
+        public event EventHandler<UnifiedMessage> MessageUpdated;
 
         public async Task ConnectAsync(ServerProfile profile, CancellationToken cancellationToken = default(CancellationToken))
         {
@@ -760,6 +761,20 @@ namespace Anna.Core.Backends.AnnaHub
                         var key = new ConversationKey(InferConversationType(convId), convId);
                         var unified = MapMessage(msgDto, key);
                         MessageReceived?.Invoke(this, unified);
+                    }
+                }
+            }
+            else if (string.Equals(eventName, "message.updated", StringComparison.Ordinal))
+            {
+                if (evt.Data is JObject updDataObj)
+                {
+                    var msgDto = updDataObj.ToObject<HubMessageDto>();
+                    if (msgDto != null)
+                    {
+                        var convId = msgDto.ChatId ?? string.Empty;
+                        var key = new ConversationKey(InferConversationType(convId), convId);
+                        var unified = MapMessage(msgDto, key);
+                        MessageUpdated?.Invoke(this, unified);
                     }
                 }
             }

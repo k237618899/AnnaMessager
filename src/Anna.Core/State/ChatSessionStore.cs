@@ -234,6 +234,10 @@ namespace Anna.Core.State
             backend.ConnectionStateChanged += OnBackendConnectionChanged;
             backend.MessageReceived += OnBackendMessageReceived;
             backend.MessageRecalled += OnBackendMessageRecalled;
+            if (backend is Anna.Core.Backends.AnnaHub.AnnaHubBackend hubSub)
+            {
+                hubSub.MessageUpdated += OnBackendMessageUpdated;
+            }
             _backend = backend;
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
 
@@ -312,6 +316,10 @@ namespace Anna.Core.State
                 backend.ConnectionStateChanged -= OnBackendConnectionChanged;
                 backend.MessageReceived -= OnBackendMessageReceived;
                 backend.MessageRecalled -= OnBackendMessageRecalled;
+                if (backend is Anna.Core.Backends.AnnaHub.AnnaHubBackend hubUnsub)
+                {
+                    hubUnsub.MessageUpdated -= OnBackendMessageUpdated;
+                }
                 try { await backend.DisconnectAsync().ConfigureAwait(false); } catch { }
                 try { backend.Dispose(); } catch { }
             }
@@ -993,6 +1001,47 @@ namespace Anna.Core.State
                 {
                     _notifications.ShowMessageNotification(summary, message);
                 }
+            }
+        }
+
+        private void OnBackendMessageUpdated(object sender, UnifiedMessage message)
+        {
+            if (message == null || string.IsNullOrEmpty(message.MessageId)) return;
+            UnifiedMessage existing = null;
+            lock (_syncRoot)
+            {
+                if (_messagesByChat.TryGetValue(message.Conversation, out var list))
+                {
+                    existing = list.FirstOrDefault(m => string.Equals(m.MessageId, message.MessageId, StringComparison.Ordinal));
+                    if (existing != null)
+                    {
+                        existing.IsFromSelf = message.IsFromSelf;
+                        if (!string.IsNullOrEmpty(message.SenderId)) existing.SenderId = message.SenderId;
+                        if (!string.IsNullOrEmpty(message.SenderName)) existing.SenderName = message.SenderName;
+                        if (!IsTeamsKey(message.Conversation) && !string.IsNullOrEmpty(message.SenderAvatarUrl))
+                        {
+                            existing.SenderAvatarUrl = message.SenderAvatarUrl;
+                        }
+                        if (message.Segments != null && message.Segments.Count > 0) existing.Segments = message.Segments;
+                        existing.FallbackText = message.FallbackText;
+                        if (_conversations.TryGetValue(message.Conversation, out var summary) &&
+                            string.Equals(summary.LastMessageId, existing.MessageId, StringComparison.Ordinal))
+                        {
+                            summary.LastMessagePreview = existing.GetPreviewText();
+                        }
+                    }
+                }
+            }
+
+            if (existing != null)
+            {
+                existing.NotifyUiRefreshed();
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+                SchedulePersistence(message.Conversation);
+            }
+            else
+            {
+                OnBackendMessageReceived(sender, message);
             }
         }
 
