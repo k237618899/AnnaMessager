@@ -66,6 +66,7 @@ namespace Anna.Core.ViewModels
             SendFaceCommand = new AsyncRelayCommand<string>(SendFaceAsync);
 
             _store.MessageAdded += OnStoreMessageAdded;
+            _store.MessageUpdated += OnStoreMessageUpdated;
             _store.MessageRecalled += OnStoreMessageRecalled;
             _store.MessageRemoved += OnStoreMessageRemoved;
             _store.CapabilitiesChanged += OnCapabilitiesChanged;
@@ -1009,6 +1010,12 @@ namespace Anna.Core.ViewModels
             }
         }
 
+        private void OnStoreMessageUpdated(object sender, UnifiedMessage msg)
+        {
+            if (msg == null || msg.Conversation != _conversation) return;
+            _dispatcher.Post(() => msg.NotifyUiRefreshed());
+        }
+
         private void OnStoreMessageRecalled(object sender, MessageRecalledNotice notice)
         {
             if (notice.Conversation != _conversation) return;
@@ -1219,6 +1226,7 @@ namespace Anna.Core.ViewModels
         {
             Close();
             _store.MessageAdded -= OnStoreMessageAdded;
+            _store.MessageUpdated -= OnStoreMessageUpdated;
             _store.MessageRecalled -= OnStoreMessageRecalled;
             _store.MessageRemoved -= OnStoreMessageRemoved;
             _store.CapabilitiesChanged -= OnCapabilitiesChanged;

@@ -8,7 +8,7 @@
   <Identity
     Name="AnnaNext.UWP"
     Publisher="CN=Jacob Hsu"
-    Version="1.0.32.0" />
+    Version="1.0.33.0" />
 
   <mp:PhoneIdentity PhoneProductId="d8c9a422-1174-4a53-b015-8700e1098a53" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

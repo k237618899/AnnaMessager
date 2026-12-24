@@ -119,6 +119,7 @@ namespace Anna.Core.State
         public event EventHandler<ConnectionChangedNotice> ConnectionStateChanged;
         public event EventHandler ConversationsChanged;
         public event EventHandler<UnifiedMessage> MessageAdded;
+        public event EventHandler<UnifiedMessage> MessageUpdated;
         public event EventHandler<MessageRecalledNotice> MessageRecalled;
         public event EventHandler<MessageRemovedNotice> MessageRemoved;
         public event EventHandler DirectoryUpdated;
@@ -361,9 +362,23 @@ namespace Anna.Core.State
         {
             lock (_syncRoot)
             {
-                return _messagesByChat.TryGetValue(key, out var list)
-                    ? list.OrderBy(m => m.Timestamp).ThenBy(m => m.Sequence).ToList()
-                    : new List<UnifiedMessage>();
+                if (!_messagesByChat.TryGetValue(key, out var list))
+                {
+                    return new List<UnifiedMessage>();
+                }
+                if (key.Type == ConversationType.Private &&
+                    _conversations.TryGetValue(key, out var conv) &&
+                    !string.IsNullOrEmpty(conv.AvatarUrl))
+                {
+                    foreach (var m in list)
+                    {
+                        if (!m.IsFromSelf && string.IsNullOrEmpty(m.SenderAvatarUrl))
+                        {
+                            m.SenderAvatarUrl = conv.AvatarUrl;
+                        }
+                    }
+                }
+                return list.OrderBy(m => m.Timestamp).ThenBy(m => m.Sequence).ToList();
             }
         }
 
@@ -622,7 +637,7 @@ namespace Anna.Core.State
                 Conversation = key,
                 SenderId = selfId,
                 SenderName = selfName,
-                SenderAvatarUrl = IsTeamsKey(key) ? string.Empty : (SelfProfile?.AvatarUrl ?? string.Empty),
+                SenderAvatarUrl = (!IsHubMode && IsTeamsKey(key)) ? string.Empty : (SelfProfile?.AvatarUrl ?? string.Empty),
                 IsFromSelf = true,
                 Timestamp = DateTimeOffset.UtcNow,
                 SendState = MessageSendState.Sending,
@@ -638,7 +653,7 @@ namespace Anna.Core.State
             if (backend == null)
             {
                 optimistic.SendState = MessageSendState.Failed;
-                optimistic.NotifyUiRefreshed();
+                MessageUpdated?.Invoke(this, optimistic);
                 return optimistic;
             }
 
@@ -650,7 +665,7 @@ namespace Anna.Core.State
             catch
             {
                 optimistic.SendState = MessageSendState.Failed;
-                optimistic.NotifyUiRefreshed();
+                MessageUpdated?.Invoke(this, optimistic);
                 throw;
             }
             if (result.Success)
@@ -698,7 +713,7 @@ namespace Anna.Core.State
                 {
                     if (IsTeamsKey(key) && result.Segments != null && result.Segments.Count > 0)
                     {
-                        optimistic.NotifyUiRefreshed();
+                        MessageUpdated?.Invoke(this, optimistic);
                     }
                     if (!string.IsNullOrEmpty(result.MessageId) && HasInlineBase64Media(optimistic))
                     {
@@ -710,7 +725,7 @@ namespace Anna.Core.State
             else
             {
                 optimistic.SendState = MessageSendState.Failed;
-                optimistic.NotifyUiRefreshed();
+                MessageUpdated?.Invoke(this, optimistic);
             }
 
             return optimistic;
@@ -954,7 +969,7 @@ namespace Anna.Core.State
                 {
                     c.SuppressNotifications = true;
                     c.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(c.LastMessagePreview);
-                    if (IsTeamsKey(c.Key))
+                    if (!IsHubMode && IsTeamsKey(c.Key))
                     {
                         c.AvatarUrl = string.Empty;
                     }
@@ -1018,16 +1033,25 @@ namespace Anna.Core.State
                         existing.IsFromSelf = message.IsFromSelf;
                         if (!string.IsNullOrEmpty(message.SenderId)) existing.SenderId = message.SenderId;
                         if (!string.IsNullOrEmpty(message.SenderName)) existing.SenderName = message.SenderName;
-                        if (!IsTeamsKey(message.Conversation) && !string.IsNullOrEmpty(message.SenderAvatarUrl))
+                        if ((IsHubMode || !IsTeamsKey(message.Conversation)) && !string.IsNullOrEmpty(message.SenderAvatarUrl))
                         {
                             existing.SenderAvatarUrl = message.SenderAvatarUrl;
                         }
                         if (message.Segments != null && message.Segments.Count > 0) existing.Segments = message.Segments;
                         existing.FallbackText = message.FallbackText;
-                        if (_conversations.TryGetValue(message.Conversation, out var summary) &&
-                            string.Equals(summary.LastMessageId, existing.MessageId, StringComparison.Ordinal))
+                        if (_conversations.TryGetValue(message.Conversation, out var summary))
                         {
-                            summary.LastMessagePreview = existing.GetPreviewText();
+                            if (!existing.IsFromSelf &&
+                                message.Conversation.Type == ConversationType.Private &&
+                                string.IsNullOrEmpty(existing.SenderAvatarUrl) &&
+                                !string.IsNullOrEmpty(summary.AvatarUrl))
+                            {
+                                existing.SenderAvatarUrl = summary.AvatarUrl;
+                            }
+                            if (string.Equals(summary.LastMessageId, existing.MessageId, StringComparison.Ordinal))
+                            {
+                                summary.LastMessagePreview = existing.GetPreviewText();
+                            }
                         }
                     }
                 }
@@ -1035,7 +1059,7 @@ namespace Anna.Core.State
 
             if (existing != null)
             {
-                existing.NotifyUiRefreshed();
+                MessageUpdated?.Invoke(this, existing);
                 ConversationsChanged?.Invoke(this, EventArgs.Empty);
                 SchedulePersistence(message.Conversation);
             }
@@ -1075,29 +1099,58 @@ namespace Anna.Core.State
 
         private void MergeMessages(ConversationKey key, IList<UnifiedMessage> incoming)
         {
+            List<UnifiedMessage> refreshed = null;
             lock (_syncRoot)
             {
                 foreach (var msg in incoming)
                 {
-                    UpsertMessageLocked(msg, incrementUnread: false, isLiveMessage: false);
+                    UpsertMessageLocked(msg, incrementUnread: false, isLiveMessage: false, out var updated);
+                    if (updated != null)
+                    {
+                        if (refreshed == null) refreshed = new List<UnifiedMessage>();
+                        refreshed.Add(updated);
+                    }
+                }
+            }
+            if (refreshed != null)
+            {
+                foreach (var msg in refreshed)
+                {
+                    MessageUpdated?.Invoke(this, msg);
                 }
             }
         }
 
         private bool UpsertMessage(UnifiedMessage message, bool incrementUnread, bool isLiveMessage = false)
         {
+            bool isNew;
+            UnifiedMessage updated;
             lock (_syncRoot)
             {
-                return UpsertMessageLocked(message, incrementUnread, isLiveMessage);
+                isNew = UpsertMessageLocked(message, incrementUnread, isLiveMessage, out updated);
             }
+            if (updated != null)
+            {
+                MessageUpdated?.Invoke(this, updated);
+            }
+            return isNew;
         }
 
-        private bool UpsertMessageLocked(UnifiedMessage message, bool incrementUnread, bool isLiveMessage)
+        private bool UpsertMessageLocked(UnifiedMessage message, bool incrementUnread, bool isLiveMessage, out UnifiedMessage updatedMessage)
         {
+            updatedMessage = null;
             var key = message.Conversation;
-            if (IsTeamsKey(key))
+            if (!IsHubMode && IsTeamsKey(key))
             {
                 message.SenderAvatarUrl = string.Empty;
+            }
+            if (!message.IsFromSelf &&
+                key.Type == ConversationType.Private &&
+                string.IsNullOrEmpty(message.SenderAvatarUrl) &&
+                _conversations.TryGetValue(key, out var existingConv) &&
+                !string.IsNullOrEmpty(existingConv.AvatarUrl))
+            {
+                message.SenderAvatarUrl = existingConv.AvatarUrl;
             }
             if (!_messagesByChat.TryGetValue(key, out var list))
             {
@@ -1119,15 +1172,23 @@ namespace Anna.Core.State
                     if (existing != null &&
                         (existing.IsFromSelf != message.IsFromSelf ||
                          !string.Equals(existing.FallbackText, message.FallbackText, StringComparison.Ordinal) ||
-                         !string.Equals(existing.SenderName, message.SenderName, StringComparison.Ordinal)))
+                         !string.Equals(existing.SenderName, message.SenderName, StringComparison.Ordinal) ||
+                         (!string.IsNullOrEmpty(message.SenderAvatarUrl) && !string.Equals(existing.SenderAvatarUrl, message.SenderAvatarUrl, StringComparison.Ordinal))))
                     {
                         existing.IsFromSelf = message.IsFromSelf;
                         existing.SenderId = message.SenderId;
                         existing.SenderName = message.SenderName;
-                        existing.SenderAvatarUrl = string.Empty;
+                        if (!IsHubMode)
+                        {
+                            existing.SenderAvatarUrl = string.Empty;
+                        }
+                        else if (!string.IsNullOrEmpty(message.SenderAvatarUrl))
+                        {
+                            existing.SenderAvatarUrl = message.SenderAvatarUrl;
+                        }
                         existing.Segments = message.Segments;
                         existing.FallbackText = message.FallbackText;
-                        existing.NotifyUiRefreshed();
+                        updatedMessage = existing;
                     }
                 }
                 return false;
@@ -1155,7 +1216,7 @@ namespace Anna.Core.State
                             if (message.Sequence > 0) prev.Sequence = message.Sequence;
                             if (message.Timestamp > prev.Timestamp) prev.Timestamp = message.Timestamp;
                             prev.SendState = MessageSendState.Sent;
-                            prev.NotifyUiRefreshed();
+                            updatedMessage = prev;
                             return false;
                         }
                     }

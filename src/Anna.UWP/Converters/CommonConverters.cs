@@ -6,6 +6,9 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Security.Cryptography;
+using Windows.Security.Cryptography.Core;
+using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.UI;
 using Windows.UI.Core;
@@ -441,8 +444,70 @@ namespace Anna.UWP.Converters
             new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, bool> InFlight =
             new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
-        private static readonly SemaphoreSlim HubAvatarSlots = new SemaphoreSlim(4, 4);
+        private static readonly SemaphoreSlim HubAvatarSlots = new SemaphoreSlim(8, 8);
         private static readonly HttpClient AvatarHttpClient = CreateAvatarHttpClient();
+        private static readonly string DiskCacheDir = InitDiskCacheDir();
+
+        private static string InitDiskCacheDir()
+        {
+            try
+            {
+                var dir = Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, "avatar_cache");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                return dir;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string GetDiskCachePath(string url)
+        {
+            if (string.IsNullOrEmpty(DiskCacheDir)) return null;
+            try
+            {
+                var hashAlg = HashAlgorithmProvider.OpenAlgorithm(HashAlgorithmNames.Sha256);
+                var data = CryptographicBuffer.ConvertStringToBinary(url, BinaryStringEncoding.Utf8);
+                var hash = hashAlg.HashData(data);
+                return Path.Combine(DiskCacheDir, CryptographicBuffer.EncodeToHexString(hash) + ".bin");
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static byte[] TryReadDiskCache(string url)
+        {
+            var path = GetDiskCachePath(url);
+            if (path == null) return null;
+            try
+            {
+                if (!File.Exists(path)) return null;
+                var info = new FileInfo(path);
+                if (info.Length == 0 || info.Length > 2 * 1024 * 1024) return null;
+                return File.ReadAllBytes(path);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void WriteDiskCache(string url, byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return;
+            var path = GetDiskCachePath(url);
+            if (path == null) return;
+            try
+            {
+                File.WriteAllBytes(path, bytes);
+            }
+            catch
+            {
+            }
+        }
 
         private static HttpClient CreateAvatarHttpClient()
         {
@@ -473,7 +538,7 @@ namespace Anna.UWP.Converters
                 FailedUntil.TryRemove(url, out _);
             }
 
-            if (Cache.Count >= 160)
+            if (Cache.Count >= 400)
             {
                 Cache.Clear();
             }
@@ -512,6 +577,19 @@ namespace Anna.UWP.Converters
                 lock (BytesCache)
                 {
                     BytesCache.TryGetValue(url, out bytes);
+                }
+
+                if (bytes == null)
+                {
+                    bytes = TryReadDiskCache(url);
+                    if (bytes != null && bytes.Length > 0)
+                    {
+                        lock (BytesCache)
+                        {
+                            if (BytesCache.Count >= 400) BytesCache.Clear();
+                            BytesCache[url] = bytes;
+                        }
+                    }
                 }
 
                 if (bytes == null)
@@ -561,9 +639,10 @@ namespace Anna.UWP.Converters
                     {
                         lock (BytesCache)
                         {
-                            if (BytesCache.Count >= 160) BytesCache.Clear();
+                            if (BytesCache.Count >= 400) BytesCache.Clear();
                             BytesCache[url] = bytes;
                         }
+                        WriteDiskCache(url, bytes);
                     }
                 }
 
