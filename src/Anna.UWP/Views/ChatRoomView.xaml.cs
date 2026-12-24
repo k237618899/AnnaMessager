@@ -1842,10 +1842,33 @@ namespace Anna.UWP.Views
                     e.Handled = true;
                     var bmpRef = await content.GetBitmapAsync();
                     using (var stream = await bmpRef.OpenReadAsync())
-                    using (var ms = new MemoryStream())
                     {
-                        await stream.AsStreamForRead().CopyToAsync(ms);
-                        bytes = ms.ToArray();
+                        try
+                        {
+                            var decoder = await BitmapDecoder.CreateAsync(stream);
+                            using (var softBmp = await decoder.GetSoftwareBitmapAsync())
+                            using (var pngStream = new InMemoryRandomAccessStream())
+                            {
+                                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, pngStream);
+                                encoder.SetSoftwareBitmap(softBmp);
+                                await encoder.FlushAsync();
+                                pngStream.Seek(0);
+                                using (var ms = new MemoryStream())
+                                {
+                                    await pngStream.AsStreamForRead().CopyToAsync(ms);
+                                    bytes = ms.ToArray();
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            stream.Seek(0);
+                            using (var ms = new MemoryStream())
+                            {
+                                await stream.AsStreamForRead().CopyToAsync(ms);
+                                bytes = ms.ToArray();
+                            }
+                        }
                     }
                 }
                 else if (content.Contains(StandardDataFormats.StorageItems))
