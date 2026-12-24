@@ -1,5 +1,17 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
+## 已完成里程碑 (v1.0.32–v1.0.33 — 2026-12-24)
+
+- [x] **跨執行緒閃退修復（v1.0.33）**：`ChatSessionStore` 新增 `MessageUpdated` 事件取代 7 處背景／鎖內 `NotifyUiRefreshed()` 呼叫，由 `ChatRoomViewModel` 透過 `_dispatcher.Post(...)` 派回 UI 執行緒，修復 UWP 傳送 Teams 訊息的 `0xc000027b` 閃退。
+- [x] **Teams／WhatsApp 頭像與載入速度優化（v1.0.33）**：
+  - [x] 解除 Hub 模式下硬清空 Teams 頭像的舊邏輯（保留給舊 TeamsBridge 模式）。
+  - [x] `GetMessagesSnapshot`、`UpsertMessageLocked` 與 `OnBackendMessageUpdated` 對缺少 `SenderAvatarUrl` 的 1:1 訊息自動補齊 `conv.AvatarUrl`。
+  - [x] UWP `AvatarImageConverter` 併發上限提升至 `8`、記憶體快取上限提升至 `400`，並新增 `LocalCacheFolder\avatar_cache` 磁碟快取。
+- [x] **STUN 重定向路徑保留與就地更新（v1.0.32）**：
+  - [x] `RedirectResolver` 在 301/307 跳轉遺失路徑時自動保留原始 `/ws` 路徑。
+  - [x] UWP 新增 `Ctrl+V`／貼上剪貼簿圖片發送預覽對話框。
+  - [x] `AnnaHubBackend` 處理 `message.updated` 事件就地更新且不增加未讀數。
+
 ## 已完成里程碑 (v1.0.29–v1.0.31 — 2026-12-23)
 
 - [x] **跨端 `/media/` 併發限流與失敗重試（v1.0.31）**：
