@@ -1828,6 +1828,84 @@ namespace Anna.UWP.Views
             await SendInputKeepingKeyboardAsync();
         }
 
+        private async void InputBox_Paste(object sender, TextControlPasteEventArgs e)
+        {
+            if (_vm == null) return;
+            try
+            {
+                var content = Clipboard.GetContent();
+                if (content == null) return;
+
+                byte[] bytes = null;
+                if (content.Contains(StandardDataFormats.Bitmap))
+                {
+                    e.Handled = true;
+                    var bmpRef = await content.GetBitmapAsync();
+                    using (var stream = await bmpRef.OpenReadAsync())
+                    using (var ms = new MemoryStream())
+                    {
+                        await stream.AsStreamForRead().CopyToAsync(ms);
+                        bytes = ms.ToArray();
+                    }
+                }
+                else if (content.Contains(StandardDataFormats.StorageItems))
+                {
+                    var items = await content.GetStorageItemsAsync();
+                    var imgFile = items?.OfType<StorageFile>().FirstOrDefault(f =>
+                    {
+                        var ext = (f.FileType ?? string.Empty).ToLowerInvariant();
+                        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".bmp";
+                    });
+                    if (imgFile != null)
+                    {
+                        e.Handled = true;
+                        using (var stream = await imgFile.OpenReadAsync())
+                        using (var ms = new MemoryStream())
+                        {
+                            await stream.AsStreamForRead().CopyToAsync(ms);
+                            bytes = ms.ToArray();
+                        }
+                    }
+                }
+
+                if (bytes == null || bytes.Length == 0) return;
+
+                var preview = new BitmapImage();
+                using (var mem = new InMemoryRandomAccessStream())
+                using (var writer = new DataWriter(mem.GetOutputStreamAt(0)))
+                {
+                    writer.WriteBytes(bytes);
+                    await writer.StoreAsync();
+                    mem.Seek(0);
+                    await preview.SetSourceAsync(mem);
+                }
+
+                var dialog = new ContentDialog
+                {
+                    Title = "發送剪貼簿圖片",
+                    Content = new Image
+                    {
+                        Source = preview,
+                        MaxWidth = 320,
+                        MaxHeight = 320,
+                        Stretch = Stretch.Uniform
+                    },
+                    PrimaryButtonText = "發送",
+                    SecondaryButtonText = "取消"
+                };
+
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    await _vm.SendImageAsync(Convert.ToBase64String(bytes));
+                }
+            }
+            catch
+            {
+                // Ignore clipboard errors (e.g., locked clipboard or non-image content)
+            }
+        }
+
         private async void SendBtn_Click(object sender, RoutedEventArgs e)
         {
             await SendInputKeepingKeyboardAsync();

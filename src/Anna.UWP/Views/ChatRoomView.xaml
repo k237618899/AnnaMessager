@@ -702,6 +702,7 @@
                 Margin="0,0,6,0"
                 AcceptsReturn="True"
                 MaxHeight="100"
+                Paste="InputBox_Paste"
                 PlaceholderText="Type a message..."
                 SendRequested="InputBox_SendRequested"
                 Text="{Binding InputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

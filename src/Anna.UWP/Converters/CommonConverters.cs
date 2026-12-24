@@ -442,10 +442,14 @@ namespace Anna.UWP.Converters
         private static readonly ConcurrentDictionary<string, bool> InFlight =
             new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
         private static readonly SemaphoreSlim HubAvatarSlots = new SemaphoreSlim(4, 4);
-        private static readonly HttpClient AvatarHttpClient = new HttpClient
+        private static readonly HttpClient AvatarHttpClient = CreateAvatarHttpClient();
+
+        private static HttpClient CreateAvatarHttpClient()
         {
-            Timeout = TimeSpan.FromSeconds(15)
-        };
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "AnnaNext-UWP/1.0");
+            return client;
+        }
 
         public object Convert(object value, Type targetType, object parameter, string language)
         {
@@ -566,11 +570,11 @@ namespace Anna.UWP.Converters
                 if (bytes == null || bytes.Length == 0)
                 {
                     FailedUntil[url] = DateTimeOffset.UtcNow.AddSeconds(60);
-                    await dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Cache.Remove(url));
+                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => Cache.Remove(url));
                     return;
                 }
 
-                await dispatcher.RunAsync(CoreDispatcherPriority.Low, async () =>
+                await dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
                 {
                     try
                     {
