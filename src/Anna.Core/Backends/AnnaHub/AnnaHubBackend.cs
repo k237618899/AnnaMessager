@@ -859,7 +859,10 @@ namespace Anna.Core.Backends.AnnaHub
             if (!string.IsNullOrEmpty(chatId) &&
                 (chatId.IndexOf(":group:", StringComparison.OrdinalIgnoreCase) >= 0 ||
                  chatId.IndexOf(":channel:", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                 chatId.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase)))
+                 chatId.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase) ||
+                 chatId.EndsWith("@thread.v2", StringComparison.OrdinalIgnoreCase) ||
+                 chatId.EndsWith("@thread.tacv2", StringComparison.OrdinalIgnoreCase) ||
+                 chatId.IndexOf(":19:meeting_", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 return ConversationType.Group;
             }
