@@ -401,11 +401,8 @@ namespace Anna.Core.Tests
                 var conv = new ConversationKey(ConversationType.Private, "telegram:999");
                 var notifiedCount = 0;
                 UnifiedMessage? addedMsg = null;
-                store.MessageAdded += (_, m) =>
-                {
-                    addedMsg = m;
-                    m.PropertyChanged += (__, ___) => notifiedCount++;
-                };
+                store.MessageAdded += (_, m) => addedMsg = m;
+                store.MessageUpdated += (_, __) => notifiedCount++;
 
                 var validPng = Convert.ToBase64String(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -548,6 +545,131 @@ namespace Anna.Core.Tests
                 Assert.Equal(0, recalledCount);
                 Assert.Equal(0, platformsChangedCount);
             }
+        }
+
+        [Fact]
+        public async Task UploadFileAsync_UploadsXlsxAndSendsFileSegment()
+        {
+            var xlsxBytes = new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00 };
+            var http = new FakeHttpTransport();
+            http.PostBytesHandler = (uri, body, contentType, headers) => new HttpResponseData
+            {
+                StatusCode = 200,
+                Body = new JObject
+                {
+                    ["media_id"] = "abc123.xlsx",
+                    ["url"] = "/media/abc123.xlsx?token=sig"
+                }.ToString()
+            };
+
+            JArray? capturedSegments = null;
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                if (req["action"]?.ToString() == "message.send")
+                {
+                    capturedSegments = req["params"]?["segments"] as JArray;
+                    return new JObject
+                    {
+                        ["id"] = req["id"],
+                        ["ok"] = true,
+                        ["data"] = new JObject
+                        {
+                            ["message_id"] = "srv-file-1",
+                            ["timestamp"] = 1798188900000L,
+                            ["segments"] = capturedSegments
+                        }
+                    }.ToString();
+                }
+                return new JObject { ["id"] = req["id"], ["ok"] = true, ["data"] = new JObject() }.ToString();
+            };
+
+            using (var backend = new AnnaHubBackend(wsFactory, http))
+            {
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws",
+                    AccessToken = "user-token"
+                });
+
+                var res = await backend.UploadFileAsync(
+                    new ConversationKey(ConversationType.Private, "teams:chat1"),
+                    "Mechanical Drill SOW.xlsx",
+                    Convert.ToBase64String(xlsxBytes));
+
+                Assert.True(res.Success);
+                Assert.Equal("srv-file-1", res.MessageId);
+            }
+
+            Assert.Single(http.Requests);
+            Assert.Equal("http://127.0.0.1:9500/media/client-upload", http.Requests[0].Uri.AbsoluteUri);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", http.Requests[0].ContentType);
+            Assert.Equal("Mechanical Drill SOW.xlsx", http.Requests[0].Headers!["X-File-Name"]);
+            Assert.Equal(xlsxBytes, http.Requests[0].RawBytes);
+
+            Assert.NotNull(capturedSegments);
+            Assert.Single(capturedSegments!);
+            Assert.Equal("file", capturedSegments![0]["type"]?.ToString());
+            Assert.Equal("abc123.xlsx", capturedSegments[0]["file_id"]?.ToString());
+            Assert.Equal("/media/abc123.xlsx?token=sig", capturedSegments[0]["url"]?.ToString());
+            Assert.Equal("Mechanical Drill SOW.xlsx", capturedSegments[0]["file_name"]?.ToString());
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", capturedSegments[0]["mime_type"]?.ToString());
+            Assert.Equal((long)xlsxBytes.Length, capturedSegments[0]["file_size"]?.Value<long>());
+        }
+
+        [Fact]
+        public async Task UploadFileAsync_NonAsciiAndUnknownBinary_UseSafeFallbackHeaders()
+        {
+            var rawBytes = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+            var http = new FakeHttpTransport();
+            var idx = 0;
+            http.PostBytesHandler = (uri, body, contentType, headers) =>
+            {
+                idx++;
+                return new HttpResponseData
+                {
+                    StatusCode = 200,
+                    Body = new JObject
+                    {
+                        ["media_id"] = $"f{idx}.bin",
+                        ["url"] = $"/media/f{idx}.bin?token=t{idx}"
+                    }.ToString()
+                };
+            };
+
+            var wsFactory = new FakeWebSocketTransportFactory();
+            wsFactory.AutoResponder = payload =>
+            {
+                var req = JObject.Parse(payload);
+                return new JObject { ["id"] = req["id"], ["ok"] = true, ["data"] = new JObject { ["message_id"] = "m" } }.ToString();
+            };
+
+            using (var backend = new AnnaHubBackend(wsFactory, http))
+            {
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                await backend.UploadFileAsync(
+                    new ConversationKey(ConversationType.Private, "teams:chat1"),
+                    "報表.xlsx",
+                    Convert.ToBase64String(new byte[] { 0x50, 0x4B, 0x03, 0x04 }));
+
+                await backend.UploadFileAsync(
+                    new ConversationKey(ConversationType.Private, "teams:chat1"),
+                    "資料.dat",
+                    Convert.ToBase64String(rawBytes));
+            }
+
+            Assert.Equal(2, http.Requests.Count);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", http.Requests[0].ContentType);
+            Assert.Equal("file.xlsx", http.Requests[0].Headers!["X-File-Name"]);
+            Assert.Equal("application/octet-stream", http.Requests[1].ContentType);
+            Assert.Equal("file.bin", http.Requests[1].Headers!["X-File-Name"]);
         }
     }
 }

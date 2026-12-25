@@ -381,7 +381,11 @@ namespace Anna.Core.ViewModels
             IsSending = true;
             try
             {
-                await _store.UploadFileAsync(_conversation, fileName, base64Data, fileSizeBytes);
+                var sent = await _store.UploadFileAsync(_conversation, fileName, base64Data, fileSizeBytes);
+                if (sent != null && sent.SendState == MessageSendState.Failed)
+                {
+                    throw new InvalidOperationException("檔案上傳失敗");
+                }
             }
             finally
             {

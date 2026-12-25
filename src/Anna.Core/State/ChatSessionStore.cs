@@ -900,18 +900,76 @@ namespace Anna.Core.State
             MessageAdded?.Invoke(this, optimistic);
             ConversationsChanged?.Invoke(this, EventArgs.Empty);
 
-            var backend = _backend;
+            var backend = ResolveBackendFor(key, out var targetKey);
             if (backend == null)
             {
                 optimistic.SendState = MessageSendState.Failed;
+                MessageUpdated?.Invoke(this, optimistic);
                 return optimistic;
             }
 
-            var result = await backend.UploadFileAsync(key, fileName, base64Data, cancellationToken).ConfigureAwait(false);
-            optimistic.SendState = result.Success ? MessageSendState.Sent : MessageSendState.Failed;
+            SendMessageResult result;
+            try
+            {
+                result = await backend.UploadFileAsync(targetKey, fileName, base64Data, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                optimistic.SendState = MessageSendState.Failed;
+                MessageUpdated?.Invoke(this, optimistic);
+                throw;
+            }
+
             if (result.Success)
             {
+                var duplicateRemoved = false;
+                lock (_syncRoot)
+                {
+                    if (_messageIdsByChat.TryGetValue(key, out var idSet))
+                    {
+                        idSet.Remove(tempId);
+                        if (!string.IsNullOrEmpty(result.MessageId))
+                        {
+                            if (idSet.Contains(result.MessageId) && _messagesByChat.TryGetValue(key, out var list))
+                            {
+                                duplicateRemoved = list.Remove(optimistic);
+                            }
+                            else
+                            {
+                                idSet.Add(result.MessageId);
+                                optimistic.MessageId = result.MessageId;
+                            }
+                        }
+                    }
+                    if (!duplicateRemoved)
+                    {
+                        optimistic.Sequence = result.Sequence;
+                        optimistic.SendState = MessageSendState.Sent;
+                        if (result.Timestamp != default(DateTimeOffset))
+                        {
+                            optimistic.Timestamp = result.Timestamp;
+                        }
+                        if (result.Segments != null && result.Segments.Count > 0)
+                        {
+                            optimistic.Segments = result.Segments;
+                            optimistic.FallbackText = SegmentPreviewFormatter.BuildPreviewText(result.Segments);
+                        }
+                    }
+                }
+                if (duplicateRemoved)
+                {
+                    MessageRemoved?.Invoke(this, new MessageRemovedNotice { Conversation = key, MessageId = tempId });
+                }
+                else
+                {
+                    MessageUpdated?.Invoke(this, optimistic);
+                }
                 await PersistMessagesAsync(key).ConfigureAwait(false);
+            }
+            else
+            {
+                optimistic.SendState = MessageSendState.Failed;
+                MessageUpdated?.Invoke(this, optimistic);
             }
             return optimistic;
         }

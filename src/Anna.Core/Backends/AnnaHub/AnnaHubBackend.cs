@@ -671,13 +671,37 @@ namespace Anna.Core.Backends.AnnaHub
             return string.Empty;
         }
 
-        public Task<SendMessageResult> UploadFileAsync(ConversationKey conversation, string fileName, string base64Data, CancellationToken cancellationToken = default(CancellationToken))
+        public async Task<SendMessageResult> UploadFileAsync(ConversationKey conversation, string fileName, string base64Data, CancellationToken cancellationToken = default(CancellationToken))
         {
-            return Task.FromResult(new SendMessageResult
+            if (string.IsNullOrWhiteSpace(base64Data))
             {
-                Success = false,
-                ErrorMessage = "UploadFileAsync is not yet supported on AnnaHub."
-            });
+                return new SendMessageResult
+                {
+                    Success = false,
+                    ErrorMessage = "Cannot upload file: payload is empty."
+                };
+            }
+
+            var effectiveName = !string.IsNullOrWhiteSpace(fileName) ? fileName.Trim() : "file";
+            var explicitMime = InferMimeFromFileName(effectiveName);
+            var uploaded = await UploadBase64MediaAsync(
+                base64Data,
+                effectiveName,
+                explicitMime,
+                "file",
+                cancellationToken).ConfigureAwait(false);
+
+            var fileSeg = new FileSegment
+            {
+                Url = uploaded.Url,
+                FileId = uploaded.MediaId,
+                FileName = !string.IsNullOrWhiteSpace(uploaded.FileName) ? uploaded.FileName : effectiveName,
+                MimeType = uploaded.MimeType,
+                FileSizeBytes = uploaded.SizeBytes
+            };
+
+            return await SendMessageAsync(conversation, new List<UnifiedSegment> { fileSeg }, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         private async Task<HubResponse> InvokeAsync(string action, string platform, JObject parameters, CancellationToken cancellationToken)
@@ -1009,6 +1033,7 @@ namespace Anna.Core.Backends.AnnaHub
             public string Url { get; set; }
             public string MimeType { get; set; }
             public string FileName { get; set; }
+            public long SizeBytes { get; set; }
         }
 
         private async Task<UploadedMediaInfo> UploadBase64MediaAsync(
@@ -1045,7 +1070,9 @@ namespace Anna.Core.Backends.AnnaHub
             string detectedExt;
             InferMimeAndExtension(bytes, kind, dataUriMime, explicitMimeType, out detectedMime, out detectedExt);
 
-            var defaultBaseName = string.Equals(kind, "audio", StringComparison.Ordinal) ? "voice" : "upload";
+            var defaultBaseName = string.Equals(kind, "audio", StringComparison.Ordinal)
+                ? "voice"
+                : (string.Equals(kind, "file", StringComparison.Ordinal) ? "file" : "upload");
             var defaultFileName = defaultBaseName + detectedExt;
             var fileName = !string.IsNullOrWhiteSpace(explicitFileName) ? explicitFileName.Trim() : defaultFileName;
             var headerFileName = IsPrintableAscii(fileName) ? fileName : defaultFileName;
@@ -1110,7 +1137,8 @@ namespace Anna.Core.Backends.AnnaHub
                 MediaId = mediaId,
                 Url = url,
                 MimeType = detectedMime,
-                FileName = fileName
+                FileName = fileName,
+                SizeBytes = bytes.Length
             };
         }
 
@@ -1142,6 +1170,17 @@ namespace Anna.Core.Backends.AnnaHub
             out string mimeType,
             out string extension)
         {
+            var isFileKind = string.Equals(kind, "file", StringComparison.Ordinal);
+            var candidateMime = !string.IsNullOrWhiteSpace(dataUriMime) ? dataUriMime.Trim() : (explicitMime ?? string.Empty).Trim();
+            if (isFileKind &&
+                !string.IsNullOrEmpty(candidateMime) &&
+                !string.Equals(candidateMime, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            {
+                mimeType = candidateMime;
+                extension = ExtensionForMime(mimeType, kind);
+                return;
+            }
+
             if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
             {
                 mimeType = "image/jpeg";
@@ -1249,10 +1288,52 @@ namespace Anna.Core.Backends.AnnaHub
                 mimeType = "video/mp4";
                 extension = ".mp4";
             }
+            else if (string.Equals(kind, "file", StringComparison.Ordinal))
+            {
+                mimeType = "application/octet-stream";
+                extension = ".bin";
+            }
             else
             {
                 mimeType = "image/jpeg";
                 extension = ".jpg";
+            }
+        }
+
+        private static string InferMimeFromFileName(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return null;
+            var ext = System.IO.Path.GetExtension(fileName.Trim());
+            if (string.IsNullOrEmpty(ext)) return null;
+            switch (ext.ToLowerInvariant())
+            {
+                case ".png": return "image/png";
+                case ".jpg":
+                case ".jpeg": return "image/jpeg";
+                case ".gif": return "image/gif";
+                case ".webp": return "image/webp";
+                case ".bmp": return "image/bmp";
+                case ".pdf": return "application/pdf";
+                case ".txt": return "text/plain";
+                case ".csv": return "text/csv";
+                case ".json": return "application/json";
+                case ".zip": return "application/zip";
+                case ".7z": return "application/x-7z-compressed";
+                case ".rar": return "application/vnd.rar";
+                case ".doc": return "application/msword";
+                case ".docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+                case ".xls": return "application/vnd.ms-excel";
+                case ".xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                case ".ppt": return "application/vnd.ms-powerpoint";
+                case ".pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+                case ".mp3": return "audio/mpeg";
+                case ".m4a": return "audio/mp4";
+                case ".wav": return "audio/wav";
+                case ".ogg": return "audio/ogg";
+                case ".mp4": return "video/mp4";
+                case ".mov": return "video/quicktime";
+                case ".webm": return "video/webm";
+                default: return null;
             }
         }
 
@@ -1276,9 +1357,26 @@ namespace Anna.Core.Backends.AnnaHub
                 case "audio/mpeg":
                 case "audio/mp3": return ".mp3";
                 case "video/mp4": return ".mp4";
+                case "video/quicktime": return ".mov";
+                case "video/webm": return ".webm";
+                case "application/pdf": return ".pdf";
+                case "text/plain": return ".txt";
+                case "text/csv": return ".csv";
+                case "application/json": return ".json";
+                case "application/zip": return ".zip";
+                case "application/x-7z-compressed": return ".7z";
+                case "application/vnd.rar": return ".rar";
+                case "application/msword": return ".doc";
+                case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": return ".docx";
+                case "application/vnd.ms-excel": return ".xls";
+                case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": return ".xlsx";
+                case "application/vnd.ms-powerpoint": return ".ppt";
+                case "application/vnd.openxmlformats-officedocument.presentationml.presentation": return ".pptx";
+                case "application/octet-stream": return ".bin";
                 default:
                     if (string.Equals(kind, "audio", StringComparison.Ordinal)) return ".m4a";
                     if (string.Equals(kind, "video", StringComparison.Ordinal)) return ".mp4";
+                    if (string.Equals(kind, "file", StringComparison.Ordinal)) return ".bin";
                     return ".jpg";
             }
         }
