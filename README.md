@@ -10,7 +10,11 @@
 
 - **雙模式連線（直連 / AnnaHub 聚合閘道）**：
   - **直連模式**：支援 **OneBot v11 WebSocket**（相容 LLOneBot / LuckyLilliaBot / Lagrange.OneBot / NapCat）與 **Milky**（HTTP API + WebSocket Event），可選配獨立 `tools/teams-bridge`。
-  - **AnnaHub 模式（`v1.0.33` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`，`Chats` 與 `Groups` 分頁皆可篩選）、返回聊天室自動保留目前篩選條件、群組 `@g.us`／頻道 `:channel:` 識別、平台色塊首字母頭像、完整 TG/WA/Teams 列表與發言者頭像同步，以及自動隱藏多餘的 Teams/轉碼設定。
+  - **AnnaHub 模式（`v1.0.36` 最新）**：一條 WebSocket（`ws://<host>:5100/ws`）即可同時聚合 **QQ、Microsoft Teams、WhatsApp 與 Telegram**；支援動態平台篩選標籤（`All | QQ | Teams | WhatsApp | Telegram | LINE`，`Chats` 與 `Groups` 分頁皆可篩選）、返回聊天室自動保留目前篩選條件、群組 `@g.us`／頻道 `:channel:` 識別、平台色塊首字母頭像、完整 TG/WA/Teams 列表與發言者頭像同步，以及自動隱藏多餘的 Teams/轉碼設定。
+  - **跨端體驗與穩定度修復（v1.0.34–v1.0.36）**：
+    - 實作 `AnnaHubBackend.UploadFileAsync`（`v1.0.36`）：支援經 `/media/client-upload` 上傳並以 `FileSegment` 發送 `.xlsx` / `.pdf` / `.zip` / Office 等檔案（含非 ASCII 檔名安全 header 與未知二進位 `.bin` fallback）；`ChatSessionStore.UploadFileAsync` 補齊去重、分段回填與 `MessageUpdated` 事件，並在 `ChatRoomViewModel.SendFileAsync` 上浮失敗訊息。
+    - UWP `InputBox_Paste` 將剪貼簿點陣圖重新編碼為 PNG（`v1.0.35`），修復貼圖送往 Teams 時因 BMP 格式被拒的問題。
+    - `AnnaHubBackend.InferConversationType` 將 `@thread.v2`、`@thread.tacv2` 與 `:19:meeting_` 正確歸類為 `Group`（`v1.0.34`），修復 Teams 會議重複聊天室。
   - **跨端體驗與穩定度修復（v1.0.32–v1.0.33）**：
     - 修復 `Anna.UWP` 傳送 Teams 訊息時的跨執行緒閃退（`0xc000027b`）：`ChatSessionStore` 新增 `MessageUpdated` 事件取代背景執行緒直接呼叫 `NotifyUiRefreshed()`，由 `ChatRoomViewModel` 統一派回 UI 執行緒。
     - 解除 Hub 模式下硬清空 Teams 頭像的舊邏輯，並對缺少 `SenderAvatarUrl` 的 1:1 舊訊息自動從 `conv.AvatarUrl` 補齊頭像（UWP／Android 同步生效）。
@@ -72,7 +76,7 @@ AnnaMessagerNext/
 │   ├── Anna.UWP/                 # Windows 10 / Windows 10 Mobile 客戶端
 │   └── Anna.Android/             # Android 5.0+ 按鍵翻蓋機客戶端 (.NET for Android)
 ├── tests/
-│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 125 項全數通過)
+│   └── Anna.Core.Tests/          # xUnit 單元測試 (目前 127 項全數通過)
 ├── tools/
 │   ├── media-proxy/              # Docker / systemd Python+FFmpeg 媒體轉碼代理
 │   └── teams-bridge/             # Power Automate + OneDrive Microsoft Teams 橋接服務

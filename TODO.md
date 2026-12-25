@@ -1,5 +1,14 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
+## 已完成里程碑 (v1.0.34–v1.0.36 — 2026-12-24 ~ 2026-12-25)
+
+- [x] **AnnaHub 檔案上傳與狀態回填（v1.0.36）**：
+  - [x] 實作 `AnnaHubBackend.UploadFileAsync`（經 `/media/client-upload` 上傳並以 `FileSegment` 送出 `message.send`），支援 Office/PDF/ZIP/文字 MIME 推斷、非 ASCII 檔名安全 fallback header（`file.<ext>`）與未知二進位 `.bin` fallback（避免誤判成 `.jpg`）。
+  - [x] `ChatSessionStore.UploadFileAsync` 比照 `SendMessageAsync` 處理去重、`MessageId`/`Segments` 回填與 `MessageUpdated` 事件；`ChatRoomViewModel.SendFileAsync` 上浮失敗錯誤訊息。
+  - [x] 同步更新 UWP 與 Android 版本號至 `1.0.36`；`Anna.Core.Tests` **127/127** 全數通過。
+- [x] **剪貼簿圖片轉 PNG（v1.0.35）**：UWP `InputBox_Paste` 使用 `BitmapEncoder.PngEncoderId` 將剪貼簿點陣圖重新編碼為 PNG，修復 Teams 拒收 BMP 內嵌圖片的問題。
+- [x] **Teams 會議重複聊天室修復（v1.0.34）**：`AnnaHubBackend.InferConversationType` 將 `@thread.v2`、`@thread.tacv2` 與 `:19:meeting_` 正確歸類為 `Group`。
+
 ## 已完成里程碑 (v1.0.32–v1.0.33 — 2026-12-24)
 
 - [x] **跨執行緒閃退修復（v1.0.33）**：`ChatSessionStore` 新增 `MessageUpdated` 事件取代 7 處背景／鎖內 `NotifyUiRefreshed()` 呼叫，由 `ChatRoomViewModel` 透過 `_dispatcher.Post(...)` 派回 UI 執行緒，修復 UWP 傳送 Teams 訊息的 `0xc000027b` 閃退。
@@ -31,7 +40,7 @@
 - [x] **Telegram 媒體重試回源路由（v1.0.26）**：`AnnaHubBackend.ResolveMediaUrlAsync` 補上 `tg:` → `HubPlatforms.Telegram` 路由（搭配 AnnaHub `v0.3.0` 統一 540p 影片／1024px 圖片／永久頭像／`FetchMessageAsync`）。
 - [x] **Telegram 頻道分類與徽章（v1.0.25）**：`InferConversationType` 補上 `:channel:` 歸類為 `ConversationType.Group`（修復 raw ID 標題與靜音失效）；`ExtractPlatformCode` 補上 `"telegram"` 徽章。
 - [x] **切換對話載入競態與返回鍵修復（v1.0.24）**：`ChatRoomViewModel` 新增 `_historyLoadGeneration` 世代防護防止切換慢對話卡在 `Loading...`；`MainShellPage` 清空 `Frame.BackStack` 防止 WP 返回空白登入頁。
-- [x] **單元測試**：`Anna.Core.Tests` **125/125** 全數通過。
+- [x] **單元測試**：`Anna.Core.Tests` **127/127** 全數通過。
 
 ## 已完成里程碑 (v1.0.23)
 
