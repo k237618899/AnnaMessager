@@ -671,5 +671,45 @@ namespace Anna.Core.Tests
             Assert.Equal("application/octet-stream", http.Requests[1].ContentType);
             Assert.Equal("file.bin", http.Requests[1].Headers!["X-File-Name"]);
         }
+
+        [Fact]
+        public async Task IncomingReadEvents_FireChatReadOnlyWhenZeroUnread()
+        {
+            var wsFactory = new FakeWebSocketTransportFactory();
+            var readKeys = new List<ConversationKey>();
+
+            using (var backend = new AnnaHubBackend(wsFactory))
+            {
+                backend.ChatRead += (_, k) => readKeys.Add(k);
+                await backend.ConnectAsync(new ServerProfile
+                {
+                    Protocol = BackendProtocol.AnnaHub,
+                    ServerUrl = "ws://127.0.0.1:9500/ws"
+                });
+
+                wsFactory.Latest.SimulateIncomingText(new JObject
+                {
+                    ["event"] = "chat.read",
+                    ["data"] = new JObject { ["chat_id"] = "qq:group:123", ["unread_count"] = 0 }
+                }.ToString());
+
+                wsFactory.Latest.SimulateIncomingText(new JObject
+                {
+                    ["event"] = "message.read",
+                    ["data"] = new JObject { ["chat_id"] = "telegram:456", ["still_unread_count"] = 3 }
+                }.ToString());
+
+                wsFactory.Latest.SimulateIncomingText(new JObject
+                {
+                    ["event"] = "message.read",
+                    ["data"] = new JObject { ["chat_id"] = "telegram:456", ["still_unread_count"] = 0 }
+                }.ToString());
+            }
+
+            Assert.Equal(2, readKeys.Count);
+            Assert.Equal("qq:group:123", readKeys[0].PeerId);
+            Assert.Equal(ConversationType.Group, readKeys[0].Type);
+            Assert.Equal("telegram:456", readKeys[1].PeerId);
+        }
     }
 }

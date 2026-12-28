@@ -82,6 +82,7 @@ namespace Anna.Core.Backends.AnnaHub
         public event EventHandler<UnifiedMessage> MessageReceived;
         public event EventHandler<MessageRecalledNotice> MessageRecalled;
         public event EventHandler<UnifiedMessage> MessageUpdated;
+        public event EventHandler<ConversationKey> ChatRead;
 
         public async Task ConnectAsync(ServerProfile profile, CancellationToken cancellationToken = default(CancellationToken))
         {
@@ -813,6 +814,30 @@ namespace Anna.Core.Backends.AnnaHub
                         Conversation = new ConversationKey(InferConversationType(chatId), chatId),
                         MessageId = msgId
                     });
+                }
+            }
+            else if (string.Equals(eventName, "chat.read", StringComparison.Ordinal))
+            {
+                if (evt.Data is JObject readDataObj)
+                {
+                    var chatId = readDataObj["chat_id"]?.ToString() ?? string.Empty;
+                    if (!string.IsNullOrEmpty(chatId))
+                    {
+                        ChatRead?.Invoke(this, new ConversationKey(InferConversationType(chatId), chatId));
+                    }
+                }
+            }
+            else if (string.Equals(eventName, "message.read", StringComparison.Ordinal))
+            {
+                if (evt.Data is JObject msgReadObj)
+                {
+                    var chatId = msgReadObj["chat_id"]?.ToString() ?? string.Empty;
+                    var stillUnread = msgReadObj["still_unread_count"];
+                    if (!string.IsNullOrEmpty(chatId) && stillUnread != null &&
+                        stillUnread.Type == JTokenType.Integer && stillUnread.Value<int>() == 0)
+                    {
+                        ChatRead?.Invoke(this, new ConversationKey(InferConversationType(chatId), chatId));
+                    }
                 }
             }
             else if (string.Equals(eventName, "platform.status", StringComparison.Ordinal) ||

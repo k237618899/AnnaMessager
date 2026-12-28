@@ -238,6 +238,7 @@ namespace Anna.Core.State
             if (backend is Anna.Core.Backends.AnnaHub.AnnaHubBackend hubSub)
             {
                 hubSub.MessageUpdated += OnBackendMessageUpdated;
+                hubSub.ChatRead += OnBackendChatRead;
             }
             _backend = backend;
             CapabilitiesChanged?.Invoke(this, EventArgs.Empty);
@@ -320,6 +321,7 @@ namespace Anna.Core.State
                 if (backend is Anna.Core.Backends.AnnaHub.AnnaHubBackend hubUnsub)
                 {
                     hubUnsub.MessageUpdated -= OnBackendMessageUpdated;
+                    hubUnsub.ChatRead -= OnBackendChatRead;
                 }
                 try { await backend.DisconnectAsync().ConfigureAwait(false); } catch { }
                 try { backend.Dispose(); } catch { }
@@ -557,6 +559,10 @@ namespace Anna.Core.State
                             existing.LastMessagePreview = SegmentPreviewFormatter.ToSingleLinePreview(item.LastMessagePreview);
                             existing.LastMessageTime = item.LastMessageTime;
                             existing.LastMessageId = item.LastMessageId;
+                        }
+                        if (IsHubMode && !(ActiveConversation == item.Key && !_isInBackground))
+                        {
+                            existing.UnreadCount = item.UnreadCount;
                         }
                     }
                     else
@@ -1075,6 +1081,24 @@ namespace Anna.Core.State
                 {
                     _notifications.ShowMessageNotification(summary, message);
                 }
+            }
+        }
+
+        private void OnBackendChatRead(object sender, ConversationKey key)
+        {
+            bool changed = false;
+            lock (_syncRoot)
+            {
+                if (_conversations.TryGetValue(key, out var summary) && summary.UnreadCount != 0)
+                {
+                    summary.UnreadCount = 0;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                ConversationsChanged?.Invoke(this, EventArgs.Empty);
+                SchedulePersistence(key);
             }
         }
 

@@ -1,5 +1,15 @@
 # AnnaMessagerNext TODO & 開發路線圖
 
+## 已完成里程碑 (v1.0.37 — 2026-12-28)
+
+- [x] **多圖非同步載入與圖文混排順序**：以 `OrderedContentPanel` 取代舊版只讀同步快取的 `SyncExtraBubbleImages`，依原始 `Segments` 順序渲染多圖與圖文混排，支援非同步 `Resolve`/`Refresh`、`Base64`、圓角、重試防連點與容器回收記憶體清理。
+- [x] **平台徽章配色與篩選按鈕高亮**：更新為高對比 Web 配色（`QQ` `#0EA5E9`、`TG` `#1D4ED8`、`Tms` `#6D28D9`、`WA` `#16A34A`、`Line` `#65A30D`），補上 `HexToBrushConverter` 與 `Chats`/`Groups` 篩選按鈕選中態（`FilterChipBg`/`FilterChipFg`）。
+- [x] **桌面專屬拖曳分隔線**：僅於 `WideState`（`>= 720px`）顯示並以 `LocalSettings` 記憶（`240–560px`），`NarrowState`（WP10M 手機）維持隱藏且不受影響。
+- [x] **多端已讀狀態同步與卡片去重**：
+  - [x] `AnnaHubBackend` 監聽 `chat.read`（及 `message.read` 且 `still_unread_count == 0`）並觸發 `ChatRead`；`ChatSessionStore` 清零未讀並持久化，`RefreshRecentConversationsAsync` 於 Hub 模式同步伺服器 `UnreadCount`。
+  - [x] `OneBot11SegmentCodec.FormatJsonCardDescription` 去除 `[QQ小程序]` 前綴造成的重複描述；`IsHubMode` 頂欄精簡僅顯示暱稱。
+  - [x] 同步更新 UWP 與 Android（含 `AndroidManifest.xml`）至 `1.0.37`；`Anna.Core.Tests` **128/128** 全數通過。
+
 ## 已完成里程碑 (v1.0.34–v1.0.36 — 2026-12-24 ~ 2026-12-25)
 
 - [x] **AnnaHub 檔案上傳與狀態回填（v1.0.36）**：
