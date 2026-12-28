@@ -787,14 +787,69 @@ namespace Anna.UWP.Views
             try { await dlg.ShowAsync(); } catch { }
         }
 
+        private static bool HasOrderedMixedContent(UnifiedMessage msg)
+        {
+            if (msg == null || msg.SendState == MessageSendState.Recalled || msg.Segments == null || msg.Segments.Count < 2)
+            {
+                return false;
+            }
+            int imageCount = 0;
+            bool seenImage = false;
+            for (int i = 0; i < msg.Segments.Count; i++)
+            {
+                var seg = msg.Segments[i];
+                if (seg is ImageSegment)
+                {
+                    imageCount++;
+                    seenImage = true;
+                    if (imageCount >= 2) return true;
+                }
+                else if (seenImage)
+                {
+                    if (seg is TextSegment t && !string.IsNullOrWhiteSpace(t.Text)) return true;
+                    if (seg is MentionSegment || seg is MentionAllSegment) return true;
+                }
+            }
+            return false;
+        }
+
         private async Task BindBubbleImageAsync(Image img)
         {
             if (img == null) return;
             var fallback = FindSiblingFallback(img);
+            var parentPanel = VisualTreeHelper.GetParent(img) as StackPanel;
+            var orderedPanel = parentPanel?.Children.OfType<StackPanel>()
+                .FirstOrDefault(sp => sp.Tag is string s && s.StartsWith("OrderedContentPanel", StringComparison.Ordinal));
+            var staticBodyText = parentPanel?.Children.OfType<RichTextBlock>()
+                .FirstOrDefault(rtb => string.Equals(rtb.Tag as string, "StaticBodyText", StringComparison.Ordinal));
             var msg = img.DataContext as UnifiedMessage;
+
+            if (HasOrderedMixedContent(msg) && orderedPanel != null && _vm != null)
+            {
+                // Ordered dynamic rendering for multi-image or interleaved image/text messages
+                if (staticBodyText != null) staticBodyText.Visibility = Visibility.Collapsed;
+                img.Tag = null;
+                img.Source = null;
+                img.Visibility = Visibility.Collapsed;
+                if (fallback != null) fallback.Visibility = Visibility.Collapsed;
+                RenderOrderedContentPanel(orderedPanel, msg);
+                return;
+            }
+
+            if (orderedPanel != null)
+            {
+                ClearOrderedContentPanel(orderedPanel);
+                orderedPanel.Visibility = Visibility.Collapsed;
+            }
+            if (staticBodyText != null && msg != null)
+            {
+                staticBodyText.Visibility = !string.IsNullOrEmpty(SegmentPreviewFormatter.FormatBubbleBodyText(msg))
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+
             var allImgSegs = msg?.Segments?.OfType<ImageSegment>().ToList();
             var imgSeg = allImgSegs != null && allImgSegs.Count > 0 ? allImgSegs[0] : null;
-            SyncExtraBubbleImages(img, allImgSegs);
             if (imgSeg == null || _vm == null)
             {
                 img.Tag = null;
@@ -815,6 +870,264 @@ namespace Anna.UWP.Views
             ApplyAspectDimensions(img, imgSeg);
             img.Visibility = Visibility.Visible;
 
+            await LoadSingleBubbleImageAsync(img, fallback, msg, imgSeg, token);
+        }
+
+        private static void ClearOrderedContentPanel(StackPanel orderedPanel)
+        {
+            for (int i = 0; i < orderedPanel.Children.Count; i++)
+            {
+                if (orderedPanel.Children[i] is StackPanel slot)
+                {
+                    for (int j = 0; j < slot.Children.Count; j++)
+                    {
+                        if (slot.Children[j] is Border b && b.Child is Image bi)
+                        {
+                            bi.Tag = null;
+                            bi.Source = null;
+                        }
+                        else if (slot.Children[j] is Image directImg)
+                        {
+                            directImg.Tag = null;
+                            directImg.Source = null;
+                        }
+                    }
+                }
+            }
+            orderedPanel.Tag = "OrderedContentPanel";
+            orderedPanel.Children.Clear();
+        }
+
+        private void RenderOrderedContentPanel(StackPanel orderedPanel, UnifiedMessage msg)
+        {
+            var sigParts = new System.Text.StringBuilder();
+            sigParts.Append("OrderedContentPanel|").Append(msg.MessageId).Append('|').Append(msg.Segments.Count);
+            for (int i = 0; i < msg.Segments.Count; i++)
+            {
+                if (msg.Segments[i] is ImageSegment iseg)
+                {
+                    sigParts.Append('|').Append(i).Append(':').Append(iseg.ResourceId ?? iseg.Url ?? iseg.FileName ?? string.Empty);
+                }
+            }
+            var panelToken = sigParts.ToString();
+            if (string.Equals(orderedPanel.Tag as string, panelToken, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            ClearOrderedContentPanel(orderedPanel);
+            orderedPanel.Tag = panelToken;
+            orderedPanel.Visibility = Visibility.Visible;
+
+            var textBrush = msg.IsFromSelf
+                ? new SolidColorBrush(Windows.UI.Colors.White)
+                : new SolidColorBrush(Windows.UI.Color.FromArgb(255, 30, 30, 34));
+            var textBuf = new System.Text.StringBuilder();
+
+            Action flushText = () =>
+            {
+                var content = textBuf.ToString().Trim();
+                textBuf.Clear();
+                if (string.IsNullOrEmpty(content)) return;
+                var rtb = new RichTextBlock
+                {
+                    Margin = new Thickness(0, orderedPanel.Children.Count > 0 ? 4 : 0, 0, 0),
+                    FontSize = 14,
+                    Foreground = textBrush,
+                    IsTextSelectionEnabled = false,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                Anna.UWP.Controls.LinkTextBinder.SetFormattedText(rtb, content);
+                orderedPanel.Children.Add(rtb);
+            };
+
+            for (int i = 0; i < msg.Segments.Count; i++)
+            {
+                var seg = msg.Segments[i];
+                if (seg is TextSegment t)
+                {
+                    textBuf.Append(t.Text);
+                }
+                else if (seg is MentionSegment m)
+                {
+                    textBuf.Append(!string.IsNullOrEmpty(m.DisplayName) ? $"@{m.DisplayName} " : $"@{m.UserId} ");
+                }
+                else if (seg is MentionAllSegment)
+                {
+                    textBuf.Append("@全體成員 ");
+                }
+                else if (seg is ImageSegment imgSeg)
+                {
+                    flushText();
+                    var slot = new StackPanel
+                    {
+                        Margin = new Thickness(0, orderedPanel.Children.Count > 0 ? 4 : 0, 0, 0)
+                    };
+                    var itemImg = new Image
+                    {
+                        MaxWidth = 240,
+                        MaxHeight = 240,
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Stretch = Stretch.Uniform,
+                        DataContext = msg
+                    };
+                    var itemFallback = new TextBlock
+                    {
+                        FontSize = 12,
+                        Foreground = textBrush,
+                        Opacity = 0.85,
+                        Tag = "ImgFallback",
+                        TextWrapping = TextWrapping.Wrap,
+                        Visibility = Visibility.Collapsed,
+                        DataContext = msg
+                    };
+                    var imgToken = $"{msg.MessageId}|ord{i}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
+                    itemImg.Tag = imgToken;
+                    ApplyAspectDimensions(itemImg, imgSeg);
+
+                    var capturedSeg = imgSeg;
+                    var capturedMsg = msg;
+                    var capturedToken = imgToken;
+                    itemImg.Tapped += async (s1, ev) =>
+                    {
+                        ev.Handled = true;
+                        var previewUrl = _vm?.TryGetCachedImageUrl(capturedSeg) ?? capturedSeg.Url;
+                        if (string.IsNullOrEmpty(previewUrl) && _vm != null)
+                        {
+                            previewUrl = await _vm.ResolveImageUrlAsync(capturedSeg);
+                        }
+                        if (!string.IsNullOrEmpty(previewUrl))
+                        {
+                            OpenImagePreviewUrl(previewUrl, IsWebPImage(previewUrl, capturedSeg));
+                        }
+                    };
+                    itemImg.ImageFailed += async (s2, ev) =>
+                    {
+                        await HandleOrderedImageFailedAsync(itemImg, itemFallback, capturedMsg, capturedSeg, ev?.ErrorMessage);
+                    };
+                    itemFallback.Tapped += async (s3, ev) =>
+                    {
+                        ev.Handled = true;
+                        if (itemFallback.Text != null && itemFallback.Text.Contains("重試載入圖片中")) return;
+                        itemFallback.Text = "🖼️ 重試載入圖片中...";
+                        var retryToken = capturedToken + "|manual|" + Guid.NewGuid().ToString("N").Substring(0, 4);
+                        itemImg.Tag = retryToken;
+                        itemFallback.Visibility = Visibility.Collapsed;
+                        itemImg.Visibility = Visibility.Visible;
+                        await LoadSingleBubbleImageAsync(itemImg, itemFallback, capturedMsg, capturedSeg, retryToken, forceRefresh: true);
+                    };
+
+                    var rounded = new Border
+                    {
+                        CornerRadius = new CornerRadius(6),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Child = itemImg
+                    };
+                    slot.Children.Add(rounded);
+                    slot.Children.Add(itemFallback);
+                    orderedPanel.Children.Add(slot);
+
+                    var _ = LoadSingleBubbleImageAsync(itemImg, itemFallback, msg, imgSeg, imgToken);
+                }
+            }
+            flushText();
+        }
+
+        private async Task HandleOrderedImageFailedAsync(
+            Image img,
+            TextBlock fallback,
+            UnifiedMessage msg,
+            ImageSegment imgSeg,
+            string errorMessage)
+        {
+            if (img == null || imgSeg == null || _vm == null) return;
+            var currentTag = img.Tag as string ?? string.Empty;
+            var baseToken = $"{msg.MessageId}|{imgSeg.ResourceId ?? imgSeg.Url ?? imgSeg.FileName}";
+            var xamlError = string.IsNullOrWhiteSpace(errorMessage) ? "BitmapImage 解碼或網路失敗" : errorMessage;
+            RecordImageError(baseToken, xamlError);
+
+            if (!currentTag.EndsWith("|refreshed", StringComparison.Ordinal) &&
+                !currentTag.EndsWith("|proxy", StringComparison.Ordinal))
+            {
+                var refreshedTag = currentTag + "|refreshed";
+                img.Tag = refreshedTag;
+                var freshUrl = await _vm.RefreshImageUrlAsync(msg, imgSeg);
+                if (!string.Equals(img.Tag as string, refreshedTag, StringComparison.Ordinal)) return;
+                if (!string.IsNullOrWhiteSpace(freshUrl))
+                {
+                    var useUrl = IsWebPImage(freshUrl, imgSeg) && !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl)
+                        ? RewriteMediaProxyUrl("image", freshUrl)
+                        : freshUrl;
+                    if (Uri.TryCreate(useUrl, UriKind.Absolute, out var freshUri))
+                    {
+                        try
+                        {
+                            var bmp = new BitmapImage();
+                            var keepOriginal = (imgSeg.IsSticker || imgSeg.Width > 0) && imgSeg.Width <= 240;
+                            if (!keepOriginal) bmp.DecodePixelWidth = 240;
+                            bmp.UriSource = freshUri;
+                            img.Source = bmp;
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            RecordImageError(baseToken, $"{xamlError} | refresh: {ex.Message}");
+                        }
+                    }
+                }
+            }
+
+            var cachedOrCurrentUrl = _vm.TryGetCachedImageUrl(imgSeg) ?? imgSeg.Url;
+            if (!currentTag.EndsWith("|proxy", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(_mediaProxyBaseUrl) &&
+                !string.IsNullOrWhiteSpace(cachedOrCurrentUrl))
+            {
+                var proxyTag = currentTag + "|proxy";
+                img.Tag = proxyTag;
+                var proxyUrl = RewriteMediaProxyUrl("image", cachedOrCurrentUrl);
+                if (Uri.TryCreate(proxyUrl, UriKind.Absolute, out var proxyUri))
+                {
+                    try
+                    {
+                        var bmp = new BitmapImage { DecodePixelWidth = 240, UriSource = proxyUri };
+                        img.Source = bmp;
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        RecordImageError(baseToken, $"{xamlError} | proxy: {ex.Message}");
+                    }
+                }
+            }
+
+            ShowImageFallbackExplicit(img, fallback, imgSeg, IsWebPImage(cachedOrCurrentUrl, imgSeg) && !SupportsNativeWebP && string.IsNullOrWhiteSpace(_mediaProxyBaseUrl));
+        }
+
+        private static void ShowImageFallbackExplicit(Image img, TextBlock fallback, ImageSegment seg, bool isWebpUnsupported)
+        {
+            if (img != null)
+            {
+                img.Source = null;
+                img.Visibility = Visibility.Collapsed;
+            }
+            if (fallback != null)
+            {
+                var label = !string.IsNullOrWhiteSpace(seg?.Summary) && seg.Summary != "[Image]" ? seg.Summary : "圖片";
+                fallback.Text = isWebpUnsupported
+                    ? $"🖼️ {label} (WebP 需轉檔代理 · 點擊重試)"
+                    : $"🖼️ {label} (載入失敗 · 點擊重試)";
+                fallback.Visibility = Visibility.Visible;
+            }
+        }
+
+        private async Task LoadSingleBubbleImageAsync(
+            Image img,
+            TextBlock fallback,
+            UnifiedMessage msg,
+            ImageSegment imgSeg,
+            string token,
+            bool forceRefresh = false)
+        {
             if (!string.IsNullOrEmpty(imgSeg.Base64Data) && string.IsNullOrEmpty(imgSeg.Url) && string.IsNullOrEmpty(imgSeg.ResourceId))
             {
                 try
@@ -842,11 +1155,18 @@ namespace Anna.UWP.Views
                 }
             }
 
-            var url = _vm.TryGetCachedImageUrl(imgSeg);
+            var url = forceRefresh ? null : _vm.TryGetCachedImageUrl(imgSeg);
             if (string.IsNullOrEmpty(url))
             {
                 img.Source = null;
-                url = await _vm.ResolveImageUrlAsync(imgSeg);
+                if (forceRefresh && !string.IsNullOrEmpty(msg.MessageId) && !msg.MessageId.StartsWith("local_", StringComparison.Ordinal))
+                {
+                    url = await _vm.RefreshImageUrlAsync(msg, imgSeg);
+                }
+                if (string.IsNullOrEmpty(url))
+                {
+                    url = await _vm.ResolveImageUrlAsync(imgSeg);
+                }
                 if (string.IsNullOrEmpty(url) && !string.IsNullOrEmpty(msg.MessageId) && !msg.MessageId.StartsWith("local_", StringComparison.Ordinal))
                 {
                     url = await _vm.RefreshImageUrlAsync(msg, imgSeg);
@@ -866,14 +1186,14 @@ namespace Anna.UWP.Views
                 }
                 else
                 {
-                    ShowImageFallback(img, imgSeg, isWebpUnsupported: true);
+                    ShowImageFallbackExplicit(img, fallback, imgSeg, isWebpUnsupported: true);
                     return;
                 }
             }
 
             if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                ShowImageFallback(img, imgSeg, isWebpUnsupported: false);
+                ShowImageFallbackExplicit(img, fallback, imgSeg, isWebpUnsupported: false);
                 return;
             }
 
@@ -881,7 +1201,7 @@ namespace Anna.UWP.Views
             {
                 var keepOriginalSize = (imgSeg.IsSticker || imgSeg.Width > 0) && imgSeg.Width <= 240;
                 var cacheKey = $"{(keepOriginalSize ? "orig" : "240")}|{(_lowBandwidth ? "lb" : "hb")}|{url}";
-                if (BubbleImageCache.TryGetValue(cacheKey, out var weak) && weak.TryGetTarget(out var cachedBmp))
+                if (!forceRefresh && BubbleImageCache.TryGetValue(cacheKey, out var weak) && weak.TryGetTarget(out var cachedBmp))
                 {
                     img.Source = cachedBmp;
                     return;
@@ -907,7 +1227,7 @@ namespace Anna.UWP.Views
             }
             catch
             {
-                ShowImageFallback(img, imgSeg, isWebpUnsupported: isWebP);
+                ShowImageFallbackExplicit(img, fallback, imgSeg, isWebpUnsupported: isWebP);
             }
         }
 
@@ -1594,59 +1914,6 @@ namespace Anna.UWP.Views
                 }
                 catch
                 {
-                }
-            }
-        }
-
-        private void SyncExtraBubbleImages(Image primaryImg, List<ImageSegment> allImgSegs)
-        {
-            var panel = VisualTreeHelper.GetParent(primaryImg) as StackPanel;
-            if (panel == null) return;
-
-            for (int i = panel.Children.Count - 1; i >= 0; i--)
-            {
-                if (panel.Children[i] is Image extra && string.Equals(extra.Tag as string, "ExtraBubbleImg", StringComparison.Ordinal))
-                {
-                    panel.Children.RemoveAt(i);
-                }
-            }
-
-            if (allImgSegs == null || allImgSegs.Count <= 1 || _vm == null) return;
-            var insertIdx = panel.Children.IndexOf(primaryImg) + 1;
-            for (int i = 1; i < allImgSegs.Count; i++)
-            {
-                var seg = allImgSegs[i];
-                var url = _vm.TryGetCachedImageUrl(seg);
-                if (string.IsNullOrEmpty(url)) continue;
-                var extraImg = new Image
-                {
-                    Margin = new Thickness(0, 4, 0, 0),
-                    MaxWidth = 240,
-                    MaxHeight = 240,
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Stretch = Stretch.Uniform,
-                    Tag = "ExtraBubbleImg"
-                };
-                ApplyAspectDimensions(extraImg, seg);
-                try
-                {
-                    var bmp = new BitmapImage { DecodePixelWidth = 240, UriSource = new Uri(url, UriKind.Absolute) };
-                    extraImg.Source = bmp;
-                }
-                catch
-                {
-                    continue;
-                }
-                var capturedUrl = url;
-                var capturedSeg = seg;
-                extraImg.Tapped += (_, __) => OpenImagePreviewUrl(capturedUrl, IsWebPImage(capturedUrl, capturedSeg));
-                if (insertIdx >= 0 && insertIdx <= panel.Children.Count)
-                {
-                    panel.Children.Insert(insertIdx++, extraImg);
-                }
-                else
-                {
-                    panel.Children.Add(extraImg);
                 }
             }
         }

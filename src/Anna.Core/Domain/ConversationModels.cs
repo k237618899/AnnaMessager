@@ -228,11 +228,11 @@ namespace Anna.Core.Domain
             {
                 switch ((_platformCode ?? string.Empty).ToLowerInvariant())
                 {
-                    case "qq": return "#765CA8";
-                    case "teams": return "#5B5FC7";
-                    case "whatsapp": return "#25D366";
-                    case "line": return "#06C755";
-                    case "telegram": return "#26A5E4";
+                    case "qq": return "#0EA5E9";
+                    case "teams": return "#6D28D9";
+                    case "whatsapp": return "#16A34A";
+                    case "line": return "#65A30D";
+                    case "telegram": return "#1D4ED8";
                     default: return "#6B7280";
                 }
             }

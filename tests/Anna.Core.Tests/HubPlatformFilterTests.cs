@@ -112,19 +112,19 @@ namespace Anna.Core.Tests
             var tg = new ConversationSummary { PlatformCode = "telegram" };
 
             Assert.Equal("QQ", qq.PlatformBadgeText);
-            Assert.Equal("#765CA8", qq.PlatformBadgeColorHex);
+            Assert.Equal("#0EA5E9", qq.PlatformBadgeColorHex);
 
             Assert.Equal("Tms", teams.PlatformBadgeText);
-            Assert.Equal("#5B5FC7", teams.PlatformBadgeColorHex);
+            Assert.Equal("#6D28D9", teams.PlatformBadgeColorHex);
 
             Assert.Equal("WA", wa.PlatformBadgeText);
-            Assert.Equal("#25D366", wa.PlatformBadgeColorHex);
+            Assert.Equal("#16A34A", wa.PlatformBadgeColorHex);
 
             Assert.Equal("Line", line.PlatformBadgeText);
-            Assert.Equal("#06C755", line.PlatformBadgeColorHex);
+            Assert.Equal("#65A30D", line.PlatformBadgeColorHex);
 
             Assert.Equal("TG", tg.PlatformBadgeText);
-            Assert.Equal("#26A5E4", tg.PlatformBadgeColorHex);
+            Assert.Equal("#1D4ED8", tg.PlatformBadgeColorHex);
 
             Assert.True(qq.ShowPlatformBadge);
             qq.IsAllPlatformFilterActive = false;

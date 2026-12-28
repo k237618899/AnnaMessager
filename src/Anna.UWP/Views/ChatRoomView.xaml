@@ -170,12 +170,17 @@
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="Wrap" />
                         </Border>
+                        <StackPanel
+                            Margin="0,4,0,0"
+                            Tag="OrderedContentPanel"
+                            Visibility="Collapsed" />
                         <RichTextBlock
                             Margin="0,4,0,0"
                             controls:LinkTextBinder.FormattedText="{Binding Converter={StaticResource BodyText}}"
                             FontSize="14"
                             Foreground="{Binding IsFromSelf, Converter={StaticResource MsgTextBrush}}"
                             IsTextSelectionEnabled="False"
+                            Tag="StaticBodyText"
                             TextWrapping="Wrap"
                             Visibility="{Binding Converter={StaticResource BodyTextVis}}" />
                         <ItemsControl

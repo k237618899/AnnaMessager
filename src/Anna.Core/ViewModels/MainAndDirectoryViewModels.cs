@@ -369,7 +369,9 @@ namespace Anna.Core.ViewModels
             var self = _store.SelfProfile;
             if (self != null)
             {
-                SelfDisplayName = !string.IsNullOrEmpty(self.Nickname) ? $"{self.Nickname} ({self.UserId})" : self.UserId;
+                SelfDisplayName = !string.IsNullOrEmpty(self.Nickname)
+                    ? (IsHubMode ? self.Nickname : $"{self.Nickname} ({self.UserId})")
+                    : self.UserId;
                 SelfAvatarUrl = self.AvatarUrl ?? string.Empty;
                 SelfSignature = self.Signature ?? string.Empty;
 

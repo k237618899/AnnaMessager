@@ -289,12 +289,26 @@ namespace Anna.Core.Backends.OneBot11
                 var url = detail?["qqdocurl"]?.ToString() ?? detail?["jumpUrl"]?.ToString();
 
                 var parts = new List<string>();
-                if (!string.IsNullOrWhiteSpace(prompt)) parts.Add(prompt.Trim());
-                else if (!string.IsNullOrWhiteSpace(title)) parts.Add($"[卡片] {title.Trim()}");
+                var trimmedPrompt = prompt?.Trim();
+                var trimmedTitle = title?.Trim();
+                var trimmedDesc = desc?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmedPrompt)) parts.Add(trimmedPrompt);
+                else if (!string.IsNullOrWhiteSpace(trimmedTitle)) parts.Add($"[卡片] {trimmedTitle}");
 
-                if (!string.IsNullOrWhiteSpace(desc) && !string.Equals(desc.Trim(), prompt?.Trim(), StringComparison.Ordinal))
+                if (!string.IsNullOrWhiteSpace(trimmedDesc))
                 {
-                    parts.Add(desc.Trim());
+                    var alreadyInPrompt = !string.IsNullOrWhiteSpace(trimmedPrompt) &&
+                        trimmedPrompt.IndexOf(trimmedDesc, StringComparison.OrdinalIgnoreCase) >= 0;
+                    var promptInDesc = !string.IsNullOrWhiteSpace(trimmedPrompt) &&
+                        trimmedDesc.IndexOf(trimmedPrompt, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (promptInDesc && parts.Count > 0)
+                    {
+                        parts[0] = trimmedDesc;
+                    }
+                    else if (!alreadyInPrompt)
+                    {
+                        parts.Add(trimmedDesc);
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(url)) parts.Add(url.Trim());
 

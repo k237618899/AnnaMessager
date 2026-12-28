@@ -792,4 +792,66 @@ namespace Anna.UWP.Converters
 
         public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
     }
+
+    public sealed class HexToBrushConverter : IValueConverter
+    {
+        private static readonly ConcurrentDictionary<string, SolidColorBrush> Cache = new ConcurrentDictionary<string, SolidColorBrush>(StringComparer.OrdinalIgnoreCase);
+        private static readonly SolidColorBrush FallbackBrush = new SolidColorBrush(Color.FromArgb(255, 107, 114, 128));
+
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            var hex = value as string;
+            if (string.IsNullOrWhiteSpace(hex)) return FallbackBrush;
+            return Cache.GetOrAdd(hex.Trim(), ParseHex);
+        }
+
+        private static SolidColorBrush ParseHex(string hex)
+        {
+            var raw = hex.TrimStart('#');
+            if (raw.Length == 6 &&
+                byte.TryParse(raw.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out var r) &&
+                byte.TryParse(raw.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out var g) &&
+                byte.TryParse(raw.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out var b))
+            {
+                return new SolidColorBrush(Color.FromArgb(255, r, g, b));
+            }
+            if (raw.Length == 8 &&
+                byte.TryParse(raw.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, null, out var a) &&
+                byte.TryParse(raw.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out var r8) &&
+                byte.TryParse(raw.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out var g8) &&
+                byte.TryParse(raw.Substring(6, 2), System.Globalization.NumberStyles.HexNumber, null, out var b8))
+            {
+                return new SolidColorBrush(Color.FromArgb(a, r8, g8, b8));
+            }
+            return FallbackBrush;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+    }
+
+    public sealed class FilterChipBackgroundConverter : IValueConverter
+    {
+        private static readonly SolidColorBrush SelectedBrush = new SolidColorBrush(Color.FromArgb(255, 118, 92, 168));
+        private static readonly SolidColorBrush UnselectedBrush = new SolidColorBrush(Color.FromArgb(255, 236, 238, 244));
+
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            return value is bool selected && selected ? SelectedBrush : UnselectedBrush;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+    }
+
+    public sealed class FilterChipForegroundConverter : IValueConverter
+    {
+        private static readonly SolidColorBrush SelectedBrush = new SolidColorBrush(Colors.White);
+        private static readonly SolidColorBrush UnselectedBrush = new SolidColorBrush(Color.FromArgb(255, 74, 78, 105));
+
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            return value is bool selected && selected ? SelectedBrush : UnselectedBrush;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
+    }
 }

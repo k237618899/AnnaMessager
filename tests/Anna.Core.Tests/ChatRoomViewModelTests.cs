@@ -591,6 +591,20 @@ namespace Anna.Core.Tests
             Assert.Contains("[QQ小程序]嗶哩嗶哩", preview);
             Assert.Contains("https://b23.tv/test", preview);
 
+            var dupCardSegments = Anna.Core.Backends.OneBot11.OneBot11SegmentCodec.Parse(new JArray
+            {
+                new JObject
+                {
+                    ["type"] = "json",
+                    ["data"] = new JObject
+                    {
+                        ["data"] = "{\"prompt\":\"[QQ小程序]QQ餐廳的凌晨三點，地板亮了\",\"meta\":{\"detail_1\":{\"title\":\"QQ小遊戲\",\"desc\":\"QQ餐廳的凌晨三點，地板亮了\"}}}"
+                    }
+                }
+            });
+            var dupPreview = SegmentPreviewFormatter.BuildPreviewText(dupCardSegments);
+            Assert.Equal("[QQ小程序]QQ餐廳的凌晨三點，地板亮了", dupPreview);
+
             using var store = new ChatSessionStore(new ChatBackendFactory(wsFactory, new FakeHttpTransport()));
             await store.ConnectAndSyncAsync(new ServerProfile
             {

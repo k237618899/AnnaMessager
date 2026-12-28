@@ -41,6 +41,9 @@
             <conv:FirstImageUrlConverter x:Key="FirstImageUrl" />
             <conv:FirstImageVisibilityConverter x:Key="FirstImageVis" />
             <conv:PinnedBackgroundConverter x:Key="PinBg" />
+            <conv:HexToBrushConverter x:Key="HexToBrush" />
+            <conv:FilterChipBackgroundConverter x:Key="FilterChipBg" />
+            <conv:FilterChipForegroundConverter x:Key="FilterChipFg" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

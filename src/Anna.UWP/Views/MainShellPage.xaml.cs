@@ -15,15 +15,125 @@ namespace Anna.UWP.Views
 {
     public sealed partial class MainShellPage : Page
     {
+        private const string PaneWidthSettingKey = "ChatListPaneWidth";
+        private const double DefaultPaneWidth = 340.0;
+        private const double MinPaneWidth = 240.0;
+        private const double MaxPaneWidth = 560.0;
         private MainViewModel _vm;
         private ScrollViewer _chatScrollViewer;
         private bool _isChatListAtTop = true;
         private bool _isPinningChatListTop;
+        private bool _isDraggingSplitter;
+        private double _dragStartX;
+        private double _dragStartWidth;
+        private double _savedPaneWidth = DefaultPaneWidth;
 
         public MainShellPage()
         {
             InitializeComponent();
             SyncTeamsPivotVisibility(false);
+            LoadSavedPaneWidth();
+        }
+
+        private void LoadSavedPaneWidth()
+        {
+            try
+            {
+                var settings = Windows.Storage.ApplicationData.Current.LocalSettings;
+                if (settings.Values.TryGetValue(PaneWidthSettingKey, out var raw) && raw is double w)
+                {
+                    _savedPaneWidth = ClampPaneWidth(w);
+                }
+            }
+            catch
+            {
+                _savedPaneWidth = DefaultPaneWidth;
+            }
+            ApplyPaneWidthIfWide();
+        }
+
+        private static double ClampPaneWidth(double width)
+        {
+            if (double.IsNaN(width) || double.IsInfinity(width)) return DefaultPaneWidth;
+            return Math.Max(MinPaneWidth, Math.Min(MaxPaneWidth, width));
+        }
+
+        private void ApplyPaneWidthIfWide()
+        {
+            if (LeftColumn == null || DetailPane == null) return;
+            if (DetailPane.Visibility == Visibility.Visible)
+            {
+                LeftColumn.Width = new GridLength(_savedPaneWidth, GridUnitType.Pixel);
+            }
+        }
+
+        private void AdaptiveStates_CurrentStateChanged(object sender, VisualStateChangedEventArgs e)
+        {
+            if (e?.NewState?.Name == "WideState")
+            {
+                ApplyPaneWidthIfWide();
+            }
+        }
+
+        private void PaneSplitter_PointerEntered(object sender, PointerRoutedEventArgs e)
+        {
+            try { Window.Current.CoreWindow.PointerCursor = new CoreCursor(CoreCursorType.SizeWestEast, 1); } catch { }
+        }
+
+        private void PaneSplitter_PointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            if (_isDraggingSplitter) return;
+            try { Window.Current.CoreWindow.PointerCursor = new CoreCursor(CoreCursorType.Arrow, 0); } catch { }
+        }
+
+        private void PaneSplitter_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (DetailPane.Visibility != Visibility.Visible) return;
+            _isDraggingSplitter = true;
+            _dragStartX = e.GetCurrentPoint(this).Position.X;
+            _dragStartWidth = LeftColumn.ActualWidth > 0 ? LeftColumn.ActualWidth : _savedPaneWidth;
+            PaneSplitter.CapturePointer(e.Pointer);
+            e.Handled = true;
+        }
+
+        private void PaneSplitter_PointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_isDraggingSplitter) return;
+            var currentX = e.GetCurrentPoint(this).Position.X;
+            var nextWidth = ClampPaneWidth(_dragStartWidth + (currentX - _dragStartX));
+            _savedPaneWidth = nextWidth;
+            LeftColumn.Width = new GridLength(nextWidth, GridUnitType.Pixel);
+            e.Handled = true;
+        }
+
+        private void PaneSplitter_PointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_isDraggingSplitter) return;
+            _isDraggingSplitter = false;
+            try { PaneSplitter.ReleasePointerCapture(e.Pointer); } catch { }
+            try { Window.Current.CoreWindow.PointerCursor = new CoreCursor(CoreCursorType.Arrow, 0); } catch { }
+            try
+            {
+                Windows.Storage.ApplicationData.Current.LocalSettings.Values[PaneWidthSettingKey] = _savedPaneWidth;
+            }
+            catch
+            {
+            }
+            e.Handled = true;
+        }
+
+        private void PaneSplitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+        {
+            _savedPaneWidth = DefaultPaneWidth;
+            ApplyPaneWidthIfWide();
+            try
+            {
+                Windows.Storage.ApplicationData.Current.LocalSettings.Values[PaneWidthSettingKey] = _savedPaneWidth;
+            }
+            catch
+            {
+            }
+            e.Handled = true;
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)

@@ -72,13 +72,14 @@
 
     <Grid>
         <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup x:Name="AdaptiveStates">
+            <VisualStateGroup x:Name="AdaptiveStates" CurrentStateChanged="AdaptiveStates_CurrentStateChanged">
                 <VisualState x:Name="WideState">
                     <VisualState.StateTriggers>
                         <AdaptiveTrigger MinWindowWidth="720" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
-                        <Setter Target="LeftColumn.Width" Value="340" />
+                        <Setter Target="SplitterColumn.Width" Value="6" />
+                        <Setter Target="PaneSplitter.Visibility" Value="Visible" />
                         <Setter Target="RightColumn.Width" Value="*" />
                         <Setter Target="DetailPane.Visibility" Value="Visible" />
                     </VisualState.Setters>
@@ -89,6 +90,8 @@
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <Setter Target="LeftColumn.Width" Value="*" />
+                        <Setter Target="SplitterColumn.Width" Value="0" />
+                        <Setter Target="PaneSplitter.Visibility" Value="Collapsed" />
                         <Setter Target="RightColumn.Width" Value="0" />
                         <Setter Target="DetailPane.Visibility" Value="Collapsed" />
                         <Setter Target="SyncBtn.Content" Value="&#xE895;" />
@@ -179,6 +182,7 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="LeftColumn" Width="340" />
+                <ColumnDefinition x:Name="SplitterColumn" Width="6" />
                 <ColumnDefinition x:Name="RightColumn" Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -210,10 +214,13 @@
                                         <DataTemplate>
                                             <Button
                                                 Margin="0,0,6,0"
-                                                Padding="8,3"
+                                                Padding="10,3"
+                                                Background="{Binding IsSelected, Converter={StaticResource FilterChipBg}}"
                                                 Click="PlatformFilterChip_Click"
                                                 Content="{Binding Label}"
                                                 FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{Binding IsSelected, Converter={StaticResource FilterChipFg}}"
                                                 Tag="{Binding Code}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -310,7 +317,7 @@
                                                     Margin="0,0,5,0"
                                                     Padding="5,1"
                                                     VerticalAlignment="Center"
-                                                    Background="{Binding PlatformBadgeColorHex}"
+                                                    Background="{Binding PlatformBadgeColorHex, Converter={StaticResource HexToBrush}}"
                                                     CornerRadius="4"
                                                     Visibility="{Binding ShowPlatformBadge, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock
@@ -439,10 +446,13 @@
                                         <DataTemplate>
                                             <Button
                                                 Margin="0,0,6,0"
-                                                Padding="8,3"
+                                                Padding="10,3"
+                                                Background="{Binding IsSelected, Converter={StaticResource FilterChipBg}}"
                                                 Click="PlatformFilterChip_Click"
                                                 Content="{Binding Label}"
                                                 FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{Binding IsSelected, Converter={StaticResource FilterChipFg}}"
                                                 Tag="{Binding Code}" />
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -600,7 +610,19 @@
                 </PivotItem>
             </Pivot>
 
-            <Grid x:Name="DetailPane" Grid.Column="1" BorderBrush="#E2E4EC" BorderThickness="1,0,0,0">
+            <Border
+                x:Name="PaneSplitter"
+                Grid.Column="1"
+                Background="#E2E4EC"
+                DoubleTapped="PaneSplitter_DoubleTapped"
+                PointerEntered="PaneSplitter_PointerEntered"
+                PointerExited="PaneSplitter_PointerExited"
+                PointerMoved="PaneSplitter_PointerMoved"
+                PointerPressed="PaneSplitter_PointerPressed"
+                PointerReleased="PaneSplitter_PointerReleased"
+                PointerCanceled="PaneSplitter_PointerReleased" />
+
+            <Grid x:Name="DetailPane" Grid.Column="2" BorderBrush="#E2E4EC" BorderThickness="0">
                 <TextBlock
                     x:Name="EmptyDetailText"
                     HorizontalAlignment="Center"

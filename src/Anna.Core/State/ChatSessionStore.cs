@@ -342,6 +342,7 @@ namespace Anna.Core.State
             if (clearedConv != null)
             {
                 ConversationsChanged?.Invoke(this, EventArgs.Empty);
+                SchedulePersistence(clearedConv.Key);
                 _ = MarkRemoteReadSafeAsync(clearedConv);
             }
         }
